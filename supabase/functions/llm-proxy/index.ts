@@ -245,12 +245,21 @@ function effortFor(traits: AnthropicModelTraits, model: string, requested: Effor
 
 // Builds the Anthropic Messages request (headers + body) for the configured
 // model. Pure, so the per-model rules are unit-testable without a network.
+// The system prompt is identical on every request of a task (the model builder's is about 74,000 tokens),
+// so mark it cacheable: repeat requests within the cache window read it at a fraction of the price and
+// start faster. The text itself is unchanged, so answers are too. A prompt below the model's minimum
+// cacheable size is simply not cached.
+export function cacheableSystem(systemText: string) {
+  if (!systemText) return undefined;
+  return [{ type: "text", text: systemText, cache_control: { type: "ephemeral" } }];
+}
+
 export function buildAnthropicRequest(request: LlmProxyRequest, config: LlmProviderConfig) {
   const { systemText, userMessages } = splitSystemMessages(request.messages);
   const traits = anthropicModelTraits(config.model);
   const body: Record<string, unknown> = {
     model: config.model,
-    system: systemText || undefined,
+    system: cacheableSystem(systemText),
     messages: userMessages,
     max_tokens: traits.reasonsByDefault ? Math.max(request.maxTokens, REASONING_MIN_MAX_TOKENS) : request.maxTokens,
     stream: request.stream,

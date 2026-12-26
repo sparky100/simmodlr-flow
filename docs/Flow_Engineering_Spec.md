@@ -874,6 +874,8 @@ All LLM calls go through `src/llm/prompts.js`. Prompts are built as structured o
 
 `llm-proxy` normalises every streaming upstream (`supabase/functions/llm-proxy/streamNormalizer.ts`) into canonical SSE — `data: {"text":"..."}\n\n`, `data: {"error":"..."}\n\n`, `data: {"truncated":true}\n\n`, and `data: [DONE]\n\n` — and every non-streaming JSON response into an Anthropic-shaped `content: [{ type: "text", text }]` envelope. The browser client also still parses raw provider streams directly, so it remains compatible with an earlier deployed proxy.
 
+On the Anthropic path the system prompt is sent as one text block marked `cache_control: {type: "ephemeral"}` (`cacheableSystem`), so the large, unchanging prompts (the model builder's is about 74,000 tokens) are read from Anthropic's prompt cache on repeat requests. The text is unchanged; a prompt under the model's minimum cacheable size is simply not cached.
+
 `parseSuggestionResponse` accepts closed or unclosed fences/tags, recovers earlier suggestions from a truncated array, salvages the `analysis` string from damaged JSON, and never returns the raw JSON envelope as displayed analysis. `AiAssistantPanel` cancels a pending automatic retry when cleared/unmounted; `AdaptiveBatchPanel` shows an explicit failure with a **Retry analysis** control (re-running only the analysis, not the adaptive batch) instead of ending with an empty Analysis tab.
 
 ### 3.6 Report generation (src/reports/)
