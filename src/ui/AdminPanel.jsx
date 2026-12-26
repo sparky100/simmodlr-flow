@@ -13,6 +13,7 @@ import { RUN_ADMISSION_TIERS } from "../engine/run-admission.js";
 import { useTheme } from "./shared/ThemeContext.jsx";
 import { getAccessToken } from "../db/auth.js";
 import { NumberInput } from "./shared/NumberInput.jsx";
+import { LLM_FEATURES } from "../llm/contracts.js";
 
 const LLM_PROVIDERS = [
   { value: "anthropic",    label: "Anthropic" },
@@ -40,9 +41,16 @@ export function proxyStatusForDisplay(data, { ok = true, status } = {}) {
 // fields laid over it, so fields the form doesn't edit (a setting another
 // app's admin panel added, such as buildModel) survive a save. An empty
 // buildModel removes the field, so build requests fall back to `model`.
-export function buildLlmConfigValue(stored, { provider, model, temperature, maxTokensPerRun, rateLimitPerHour, buildModel, apiKey }) {
+// featureModels holds this app's per-feature picks ({ featureId: model, "" = same
+// as the main model). Only those ids change; ids another app set stay as stored.
+export function buildLlmConfigValue(stored, { provider, model, temperature, maxTokensPerRun, rateLimitPerHour, buildModel, featureModels, apiKey }) {
   const value = { ...(stored || {}), provider, model, temperature, maxTokensPerRun, rateLimitPerHour };
   if (buildModel) value.buildModel = buildModel; else delete value.buildModel;
+  if (featureModels) {
+    const merged = { ...(value.featureModels || {}) };
+    for (const [id, m] of Object.entries(featureModels)) { if (m) merged[id] = m; else delete merged[id]; }
+    if (Object.keys(merged).length) value.featureModels = merged; else delete value.featureModels;
+  }
   if (apiKey) value.apiKey = apiKey;
   return value;
 }
@@ -285,6 +293,8 @@ function AdminPanel({ userId, isAdmin, onClose }) {
   // Optional stronger model for whole-model generation — the shared proxy
   // sends requests of kind "model_builder" to it. "" = use `model`.
   const [buildModel, setBuildModel] = useState("");
+  // Optional model per feature ({ featureId: model }); a missing id = use `model`.
+  const [featureModels, setFeatureModels] = useState({});
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -316,6 +326,7 @@ function AdminPanel({ userId, isAdmin, onClose }) {
         setMaxTokens(llmCfg.maxTokensPerRun ?? 450);
         setRateLimit(llmCfg.rateLimitPerHour ?? 25);
         setBuildModel(llmCfg.buildModel || "");
+        setFeatureModels(llmCfg.featureModels || {});
       }
     } catch (err) {
       setSaveStatus({ state: "error", message: err.message });
@@ -332,7 +343,7 @@ function AdminPanel({ userId, isAdmin, onClose }) {
   const handleSaveLlm = async () => {
     setSaving(true); setSaveStatus(null);
     try {
-      const value = buildLlmConfigValue(llmConfig, { provider, model, temperature, maxTokensPerRun: maxTokens, rateLimitPerHour: rateLimit, buildModel, apiKey });
+      const value = buildLlmConfigValue(llmConfig, { provider, model, temperature, maxTokensPerRun: maxTokens, rateLimitPerHour: rateLimit, buildModel, featureModels: Object.fromEntries(LLM_FEATURES.map(f => [f.id, featureModels[f.id] || ""])), apiKey });
       await setPlatformConfig("llm", value, userId);
       setLlmConfig(value);
       await logAdminAction("update_config", null, "llm");
@@ -523,7 +534,7 @@ function AdminPanel({ userId, isAdmin, onClose }) {
               </InfoBox>
               <div style={{ display: "grid", gridTemplateColumns: narrowLayout ? "1fr" : "180px 1fr", gap: narrowLayout ? 8 : 12, alignItems: narrowLayout ? "stretch" : "center" }}>
                 <span style={{ fontSize: 11, color: C.muted, fontFamily: FONT }}>Provider</span>
-                <select value={provider} onChange={e => { setProvider(e.target.value); setModel(LLM_MODELS[e.target.value]?.[0] || ""); setBuildModel(""); }}
+                <select value={provider} onChange={e => { setProvider(e.target.value); setModel(LLM_MODELS[e.target.value]?.[0] || ""); setBuildModel(""); setFeatureModels({}); }}
                   style={{ ...inp({ color: C.accent }), width: 240 }}>
                   {LLM_PROVIDERS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
                 </select>
@@ -543,6 +554,24 @@ function AdminPanel({ userId, isAdmin, onClose }) {
                   </select>
                   <div style={{ fontSize: 10, color: C.muted, fontFamily: FONT, marginTop: 4, maxWidth: 420 }}>
                     Used only when an app generates or edits a whole model in one go (e.g. Loop’s Describe tab). Everything else keeps the model above.
+                  </div>
+                </div>
+
+                <span style={{ fontSize: 11, color: C.muted, fontFamily: FONT }}>Model per feature</span>
+                <div>
+                  {LLM_FEATURES.map(f => (
+                    <div key={f.id} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
+                      <label htmlFor={`ai-feature-${f.id}`} style={{ fontSize: 11, color: C.text, fontFamily: FONT, width: 190 }}>{f.label}</label>
+                      <select id={`ai-feature-${f.id}`} value={featureModels[f.id] || ""}
+                        onChange={e => setFeatureModels(prev => ({ ...prev, [f.id]: e.target.value }))}
+                        style={{ ...inp({ color: C.accent }), width: 240 }}>
+                        <option value="">Same as the model above</option>
+                        {(LLM_MODELS[provider] || []).map(m => <option key={m} value={m}>{m}</option>)}
+                      </select>
+                    </div>
+                  ))}
+                  <div style={{ fontSize: 10, color: C.muted, fontFamily: FONT, marginTop: 4, maxWidth: 420 }}>
+                    Lets a cheaper model handle a lighter feature. The setting is shared with Loop and Lens, which use it for the features they have under the same names.
                   </div>
                 </div>
 

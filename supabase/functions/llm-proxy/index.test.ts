@@ -18,7 +18,7 @@ import { assertEquals, assertThrows } from "https://deno.land/std@0.224.0/assert
 import {
   mapDeepgramResponseToTranscript, loadTranscriptionKeys, isBlockedHostname, extractReadableContent,
   anthropicModelTraits, buildAnthropicRequest, REASONING_MIN_MAX_TOKENS,
-  normalizeRequest, configForRequest, DEFAULT_BUILD_MAX_TOKENS,
+  normalizeRequest, configForRequest, cleanFeatureModels, DEFAULT_BUILD_MAX_TOKENS,
   verifyUser, bearerToken, unauthorizedResponse,
 } from "./index.ts";
 import { normaliseJsonPayload, normaliseProviderStream } from "./streamNormalizer.ts";
@@ -549,4 +549,27 @@ Deno.test("isBlockedHostname blocks IPv4-mapped IPv6, CGNAT, 0.x and internal me
   assertEquals(isBlockedHostname("100.128.0.1"), false);
   assertEquals(isBlockedHostname("metadata.google.internal"), true);
   assertEquals(isBlockedHostname("example.com"), false);
+});
+
+Deno.test("configForRequest: a feature model wins, other features and build requests are unchanged", () => {
+  const config = { ...BASE_CONFIG, buildModel: "claude-sonnet-5-5", featureModels: { help: "claude-haiku-5-5-x" } };
+  assertEquals(configForRequest({ kind: "narrative", feature: "help" }, config).model, "claude-haiku-5-5-x");
+  assertEquals(configForRequest({ kind: "narrative", feature: "results" }, config).model, BASE_CONFIG.model);
+  assertEquals(configForRequest({ kind: "narrative" }, config).model, BASE_CONFIG.model);
+  assertEquals(configForRequest({ kind: "model_builder" }, config).model, "claude-sonnet-5-5");
+});
+
+Deno.test("normalizeRequest: feature is kept only when it is a plain id", () => {
+  const ok = normalizeRequest({ version: "2026-05-05", kind: "narrative", feature: "help", messages: msg }, BASE_CONFIG);
+  const bad = normalizeRequest({ version: "2026-05-05", kind: "narrative", feature: "Help Me!", messages: msg }, BASE_CONFIG);
+  if (ok instanceof Response || bad instanceof Response) throw new Error("unexpected Response");
+  assertEquals(ok.feature, "help");
+  assertEquals(bad.feature, undefined);
+});
+
+Deno.test("cleanFeatureModels: drops bad ids, blanks and non-objects", () => {
+  assertEquals(cleanFeatureModels({ help: " m1 ", "Bad Id": "m2", results: "", x: 5 }), { help: "m1" });
+  assertEquals(cleanFeatureModels(null), undefined);
+  assertEquals(cleanFeatureModels([]), undefined);
+  assertEquals(cleanFeatureModels({}), undefined);
 });

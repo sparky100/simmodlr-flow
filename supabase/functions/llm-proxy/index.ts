@@ -21,6 +21,9 @@ type LlmProxyRequest = {
   // for every app's request today; the proxy then picks a default only for
   // models that reason by default.
   effort?: Effort;
+  // Optional app-assigned feature id (e.g. "help", "results"), so the admin
+  // can give one feature its own model. See featureModels in the config.
+  feature?: string;
 };
 type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 const VALID_EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
@@ -34,6 +37,9 @@ type LlmProviderConfig = {
   // buildMaxTokensPerRun, else DEFAULT_BUILD_MAX_TOKENS, never
   // maxTokensPerRun (see normalizeRequest).
   buildModel?: string; buildMaxTokensPerRun?: number;
+  // Optional per-feature models ({ featureId: modelId }). A feature with no
+  // entry keeps using `model` (or `buildModel` for model_builder requests).
+  featureModels?: Record<string, string>;
 };
 
 export const MODEL_BUILDER_KIND = "model_builder";
@@ -46,10 +52,22 @@ export function isBuildRequest(request: { kind: string }) {
   return request.kind === MODEL_BUILDER_KIND;
 }
 
-// The config one request actually runs with: a model_builder request uses
-// buildModel when one is configured; everything else is untouched.
-export function configForRequest(request: { kind: string }, config: LlmProviderConfig): LlmProviderConfig {
+// The config one request actually runs with. Precedence: the request's own
+// feature model, then buildModel for a model_builder request, then `model`.
+export function configForRequest(request: { kind: string; feature?: string }, config: LlmProviderConfig): LlmProviderConfig {
+  const featureModel = request.feature ? config.featureModels?.[request.feature] : undefined;
+  if (featureModel) return { ...config, model: featureModel };
   return isBuildRequest(request) && config.buildModel ? { ...config, model: config.buildModel } : config;
+}
+
+// Keeps only { id: model } pairs with a plain id and a non-empty model string.
+export function cleanFeatureModels(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [id, model] of Object.entries(value as Record<string, unknown>)) {
+    if (/^[a-z0-9_-]{1,40}$/.test(id) && typeof model === "string" && model.trim()) out[id] = model.trim();
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 // ── Caller authentication ──
@@ -154,6 +172,7 @@ export function normalizeRequest(body: Record<string, unknown>, config: LlmProvi
   return {
     version: String(body.version || "2026-05-05"),
     kind, messages,
+    feature: typeof body.feature === "string" && /^[a-z0-9_-]{1,40}$/.test(body.feature) ? body.feature : undefined,
     maxTokens: Math.min(Number(body.maxTokens) || Number(body.max_tokens) || 450, ceiling),
     stream: body.stream !== false,
     responseFormat: body.responseFormat === "json" ? "json" : "text",
@@ -738,8 +757,9 @@ async function loadConfig(): Promise<LlmProviderConfig> {
           const buildMaxTokensPerRun = typeof cfg.buildMaxTokensPerRun === "number" && cfg.buildMaxTokensPerRun > 0
             ? cfg.buildMaxTokensPerRun
             : undefined;
-          console.log("[llm-proxy] config:platform_config", { provider, model, buildModel, hasApiKey: !!apiKey, apiKeyLen: apiKey.length });
-          return { provider, model, apiKey, temperature, rateLimitPerHour, maxTokensPerRun, buildModel, buildMaxTokensPerRun };
+          const featureModels = cleanFeatureModels(cfg.featureModels);
+          console.log("[llm-proxy] config:platform_config", { provider, model, buildModel, featureModels, hasApiKey: !!apiKey, apiKeyLen: apiKey.length });
+          return { provider, model, apiKey, temperature, rateLimitPerHour, maxTokensPerRun, buildModel, buildMaxTokensPerRun, featureModels };
         }
         console.log("[llm-proxy] config:platform_config table has no 'llm' row — falling back to env vars");
       } else {
@@ -777,6 +797,7 @@ Deno.serve(async request => {
       maxTokensPerRun: config.maxTokensPerRun,
       buildModel: config.buildModel ?? null,
       buildMaxTokensPerRun: config.buildMaxTokensPerRun ?? DEFAULT_BUILD_MAX_TOKENS,
+      featureModels: config.featureModels ?? {},
     }, null, 2), { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
   }
 
@@ -830,7 +851,7 @@ Deno.serve(async request => {
   const proxyRequest = normalizeRequest(body, config);
   if (proxyRequest instanceof Response) return proxyRequest;
   const requestConfig = configForRequest(proxyRequest, config);
-  if (requestConfig !== config) console.log("[llm-proxy] build request", { model: requestConfig.model, maxTokens: proxyRequest.maxTokens });
+  if (requestConfig !== config) console.log("[llm-proxy] model override", { feature: proxyRequest.feature, kind: proxyRequest.kind, model: requestConfig.model, maxTokens: proxyRequest.maxTokens });
   const upstream = await callProvider(proxyRequest, requestConfig);
 
   if (!upstream.ok) {
