@@ -3,23 +3,15 @@
 // result of a trial run, and applies it as one undoable step. Nothing is applied until they press
 // Apply, and nothing is offered for Apply that failed its checks.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Btn } from "../../shared/components.jsx";
 import { useTheme } from "../../shared/ThemeContext.jsx";
 import { draftSmartChange, anchorNote } from "./smartPatternDraft.js";
 import { mergeSmartProposal, modelFingerprint } from "./smartPatternMerge.js";
 import { checkProposal } from "./smartPatternTrial.js";
 import { changeLines } from "./smartPatternChanges.js";
+import { suggestionsFor } from "./smartPatternSuggestions.js";
 import { placeProposedModel } from "../graph-operations.js";
-
-const EXAMPLES = [
-  "Staff work Monday to Friday, 8 to 4",
-  "More customers arrive in the morning than the afternoon",
-  "Each service needs a nurse and a doctor together",
-  "Some customers give up waiting after 15 minutes",
-  "Send 70% of finished customers one way and 30% another",
-  "The machine breaks down about every 10 hours and takes 30 minutes to fix",
-];
 
 const pause = () => new Promise(resolve => setTimeout(resolve, 30));
 
@@ -39,6 +31,7 @@ export function SmartPatternPanel({ model, canEdit, anchor = null, onApply, onCl
   const [proposal, setProposal] = useState(null);
   const [lastRequest, setLastRequest] = useState("");
   const scrollRef = useRef(null);
+  const suggestions = useMemo(() => suggestionsFor(model, anchor), [model, anchor]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -120,9 +113,9 @@ export function SmartPatternPanel({ model, canEdit, anchor = null, onApply, onCl
           <div style={{ color: C.muted, fontFamily: FONT, fontSize: 11, lineHeight: 1.5 }}>
             Say what you want in your own words. Flow shows what would change, runs a short trial, and only then offers Apply.
             <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
-              {EXAMPLES.map(text => (
+              {suggestions.map(text => (
                 <button key={text} type="button" disabled={!canEdit || !!busy} onClick={() => setDraft(text)}
-                  style={{ textAlign: "left", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 5, color: C.text, cursor: canEdit ? "pointer" : "not-allowed", fontFamily: FONT, fontSize: 11, padding: "5px 8px" }}>
+                  style={{ textAlign: "left", overflowWrap: "anywhere", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 5, color: C.text, cursor: canEdit ? "pointer" : "not-allowed", fontFamily: FONT, fontSize: 11, padding: "5px 8px" }}>
                   {text}
                 </button>
               ))}

@@ -7,13 +7,31 @@ const norm = (name) => String(name || "").toLowerCase().replace(/[\s_\-()]+/g, "
 
 const hasArrive = (b) => /ARRIVE\s*\(/i.test(effectText(b.effect));
 
+/** The arguments of every call to a macro like ASSIGN(...), reading balanced brackets so a name such as "Room (Adults)" stays whole. */
+export function macroCalls(text, names = ["ASSIGN", "COSEIZE"]) {
+  const out = [];
+  const re = new RegExp(`\\b(${names.join("|")})\\s*\\(`, "gi");
+  let m;
+  while ((m = re.exec(text))) {
+    let depth = 1; let i = re.lastIndex; let cur = ""; const args = [];
+    for (; i < text.length && depth > 0; i++) {
+      const ch = text[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") { depth--; if (depth === 0) break; }
+      if (ch === "," && depth === 1) { args.push(cur.trim()); cur = ""; } else cur += ch;
+    }
+    args.push(cur.trim());
+    out.push({ name: m[1].toUpperCase(), args: args.map(a => a.replace(/^["']|["']$/g, "")).filter(Boolean) });
+    re.lastIndex = i;
+  }
+  return out;
+}
+
 /** Staff named in a service rule: the ASSIGN or COSEIZE arguments after the queue. */
 export function staffInRule(rule) {
-  const text = effectText(rule.effect);
   const out = new Set();
-  for (const m of text.matchAll(/\b(ASSIGN|COSEIZE)\s*\(([^)]*)\)/gi)) {
-    const args = m[2].split(",").map(a => a.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
-    const staff = m[1].toUpperCase() === "COSEIZE" ? args.slice(1) : args.slice(1, 2);
+  for (const call of macroCalls(effectText(rule.effect))) {
+    const staff = call.name === "COSEIZE" ? call.args.slice(1) : call.args.slice(1, 2);
     for (const s of staff) if (!/^ANY$/i.test(s)) out.add(s);
   }
   return out;

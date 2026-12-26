@@ -153,4 +153,22 @@ describe("Smart pattern panel", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("How many doctors?")).toBeInTheDocument();
   });
+
+  it("opens with suggestions in the model's own words, fitted to the selected card, and wraps long names", async () => {
+    const user = userEvent.setup();
+    const long = "Emergency Department Main Waiting Room (Adults and Children)";
+    const model = base();
+    model.queues[0].name = long;
+    model.cEvents[0].condition = model.cEvents[0].condition.replace(/Service Queue/g, long);
+    model.cEvents[0].effect = model.cEvents[0].effect.map(e => e.replace(/Service Queue/g, long));
+    const { rerender } = render(<SmartPatternPanel model={model} canEdit onApply={() => {}} onClose={() => {}} anchor={{ type: "queue", refId: model.queues[0].id, label: long }} />);
+    const button = screen.getByRole("button", { name: `Some Customers leave ${long} after 15 minutes` });
+    expect(button.style.overflowWrap).toBe("anywhere");
+    expect(screen.queryByRole("button", { name: /works Monday/ })).not.toBeInTheDocument(); // a queue is selected: no staff ideas
+    await user.click(button);
+    expect(screen.getByLabelText("What do you want?")).toHaveValue(`Some Customers leave ${long} after 15 minutes`);
+    rerender(<SmartPatternPanel model={empty()} canEdit onApply={() => {}} onClose={() => {}} anchor={null} />);
+    expect(screen.getByRole("button", { name: "Each service needs two kinds of staff together" })).toBeInTheDocument();
+    expect(screen.queryByText(/nurse|doctor|machine/i)).not.toBeInTheDocument();
+  });
 });
