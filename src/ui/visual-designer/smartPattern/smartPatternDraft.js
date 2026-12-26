@@ -18,8 +18,19 @@ export const SMART_RULES = [
   "Make the smallest change that does what I ask.",
   "Keep every other element, name, id and number exactly as it is. Do not rename, reorder or remove anything I did not mention.",
   "If staff need weekly shifts and the model has no epoch, set one that starts on a Monday at 00:00.",
+  "You always have the model you need: it is sent with this message, or the message says it is empty. Never ask me to paste, send or show the model, and never use technical words such as JSON, C-events, B-events or schema when you talk to me; speak in plain words about customers, staff, queues and services.",
   "If you need a number I haven't given (how many people, how often, how long), ask one short question and set intent to \"clarify\". Otherwise do not ask me to confirm: respond with intent \"refine\" and the complete proposedModel.",
 ].join(" ");
+
+const MODEL_PARTS = ["entityTypes", "stateVariables", "bEvents", "cEvents", "queues"];
+
+/** True when the model has nothing in it yet (the AI is then told so, since there is no model to send). */
+export function isEmptyModel(model) {
+  return !MODEL_PARTS.some(k => Array.isArray(model?.[k]) && model[k].length);
+}
+
+export const EMPTY_MODEL_NOTE =
+  "The model is empty: there is nothing to keep. Build what I ask from scratch as a complete, working model (arrivals, a waiting area, the activity, an exit, and the staff or resources I mention), with sensible numbers, and say in the explanation what you assumed. Only ask a question if something essential is missing, and make it a plain one.";
 
 const TYPE_WORDS = { source: "arrivals", queue: "waiting area", activity: "activity", sink: "exit", container: "container" };
 
@@ -52,7 +63,7 @@ const asText = (v) => (Array.isArray(v) ? v.filter(Boolean).join("\n") : (typeof
 export async function draftSmartChange({ model, turns = [], text, anchor = null, client = defaultClient }) {
   const system = client.system();
   const note = anchorNote(anchor);
-  const userText = [text, note, SMART_RULES].filter(Boolean).join("\n\n");
+  const userText = [text, note, isEmptyModel(model) ? EMPTY_MODEL_NOTE : "", SMART_RULES].filter(Boolean).join("\n\n");
   let messages = [...wire(turns), { role: "user", content: buildModelBuilderUserMessage(userText, model) }];
 
   let response;
@@ -63,9 +74,19 @@ export async function draftSmartChange({ model, turns = [], text, anchor = null,
   }
   if (!response) return { type: "error", message: "The AI didn't answer. Try again." };
 
+  // A question asking for the model or using internal words is never useful to the user: say so once.
+  const ASKS_FOR_MODEL = /json|c-?events?|b-?events?|paste (the|your) model|schema/i;
+  if (response.intent === "clarify" && ASKS_FOR_MODEL.test(asText(response.questions) || asText(response.explanation))) {
+    messages = [...messages,
+      { role: "assistant", content: JSON.stringify({ intent: "clarify", questions: response.questions || null }) },
+      { role: "user", content: "You already have the model above (or it is empty). Do not ask me for it. Make the change now and respond with intent \"refine\" and the complete proposedModel, or ask one plain question about what I want." }];
+    try { response = (await client.call(system, messages)) || response; } catch { /* handled below */ }
+  }
+
   if (response.intent === "clarify") {
     const question = asText(response.questions) || asText(response.explanation);
-    if (question) return { type: "clarify", question };
+    if (question && !ASKS_FOR_MODEL.test(question)) return { type: "clarify", question };
+    if (question) return { type: "error", message: "I couldn't work that out. Try saying it another way, or add a first card to the diagram." };
   }
 
   // "confirm" asks the user to say yes in words. The preview does that job, so say yes for them.
