@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { Btn } from "../../shared/components.jsx";
 import { useTheme } from "../../shared/ThemeContext.jsx";
 import { draftSmartChange, anchorNote } from "./smartPatternDraft.js";
-import { mergeSmartProposal } from "./smartPatternMerge.js";
+import { mergeSmartProposal, modelFingerprint } from "./smartPatternMerge.js";
 import { checkProposal } from "./smartPatternTrial.js";
 import { changeLines } from "./smartPatternChanges.js";
 import { placeProposedModel } from "../graph-operations.js";
@@ -37,6 +37,7 @@ export function SmartPatternPanel({ model, canEdit, anchor = null, onApply, onCl
   const [busy, setBusy] = useState(null); // null | "thinking" | "checking"
   const [error, setError] = useState("");
   const [proposal, setProposal] = useState(null);
+  const [lastRequest, setLastRequest] = useState("");
   const scrollRef = useRef(null);
 
   useEffect(() => {
@@ -53,6 +54,7 @@ export function SmartPatternPanel({ model, canEdit, anchor = null, onApply, onCl
     setError("");
     setProposal(null);
     setBusy("thinking");
+    setLastRequest(text);
     const base = model;
     const result = await draftSmartChange({ model: base, turns: prior, text, anchor, client });
     if (result.type === "clarify") {
@@ -61,7 +63,8 @@ export function SmartPatternPanel({ model, canEdit, anchor = null, onApply, onCl
       return;
     }
     if (result.type === "error") {
-      setError(result.message);
+      // Kept in the chat, so a failure is never a silent gap.
+      setTurns(t => [...t, { role: "assistant", content: result.message, failed: true, wireContent: JSON.stringify({ intent: "clarify", questions: result.message, proposedModel: null }) }]);
       setBusy(null);
       return;
     }
@@ -69,26 +72,33 @@ export function SmartPatternPanel({ model, canEdit, anchor = null, onApply, onCl
     await pause(); // let "checking" paint before the trial run holds the page for a moment
     const merged = mergeSmartProposal(base, result.proposal);
     const findings = check(base, merged);
-    setProposal({ base, merged, explanation: result.explanation, findings, lines: changeLines(findings.changes) });
+    setProposal({ fingerprint: modelFingerprint(base), raw: result.proposal, request: text, explanation: result.explanation, findings, lines: changeLines(findings.changes) });
     setBusy(null);
   };
 
-  const stale = proposal && proposal.base !== model;
+  // Only a real change to what the AI read counts: a new object, a layout or a rename does not.
+  const stale = !!proposal && proposal.fingerprint !== modelFingerprint(model);
   const apply = () => {
     if (!proposal || proposal.findings.blocking || stale) return;
-    onApply(placeProposedModel(model, proposal.merged));
+    // Merge into the model as it is now, so anything changed meanwhile outside the proposal is kept.
+    onApply(placeProposedModel(model, mergeSmartProposal(model, proposal.raw)));
     setTurns(t => [...t, { role: "system", content: "Applied. Undo is above the diagram if you change your mind." }]);
     setProposal(null);
   };
 
   const bubble = (turn, i) => (
-    <div key={i} style={{
+    <div key={i} role={turn.failed ? "alert" : undefined} style={{
       alignSelf: turn.role === "user" ? "flex-end" : "stretch",
       background: turn.role === "user" ? C.accent + "22" : C.bg,
       border: `1px solid ${turn.role === "user" ? C.accent + "55" : C.border}`,
       borderRadius: 6, padding: "6px 9px", color: turn.role === "system" ? C.muted : C.text,
       fontFamily: FONT, fontSize: 12, lineHeight: 1.5, whiteSpace: "pre-wrap", maxWidth: "92%",
-    }}>{turn.content}</div>
+    }}>
+      {turn.content}
+      {turn.failed && i === turns.length - 1 && lastRequest && (
+        <div style={{ marginTop: 6 }}><Btn small variant="ghost" disabled={!canEdit || !!busy} onClick={() => send(lastRequest)}>Try again</Btn></div>
+      )}
+    </div>
   );
 
   const tone = { ok: C.green, warn: C.amber, error: C.red };
@@ -144,10 +154,12 @@ export function SmartPatternPanel({ model, canEdit, anchor = null, onApply, onCl
                 </div>
               ))}
             </div>
-            {stale && <div style={{ color: C.amber, fontFamily: FONT, fontSize: 11 }}>The model changed since this was prepared. Ask again so the change fits what is there now.</div>}
+            {stale && <div style={{ color: C.amber, fontFamily: FONT, fontSize: 11 }}>You changed the model while this was being prepared, so it may not fit any more.</div>}
             {proposal.findings.blocking && <div style={{ color: C.red, fontFamily: FONT, fontSize: 11 }}>This can't be applied as it is. Say what to change, or discard it.</div>}
             <div style={{ display: "flex", gap: 6 }}>
-              <Btn small variant="primary" disabled={!canEdit || proposal.findings.blocking || stale} onClick={apply}>Apply</Btn>
+              {stale
+                ? <Btn small variant="primary" disabled={!canEdit || !!busy} onClick={() => send(proposal.request)}>Redo this request</Btn>
+                : <Btn small variant="primary" disabled={!canEdit || proposal.findings.blocking} onClick={apply}>Apply</Btn>}
               <Btn small variant="ghost" onClick={() => setProposal(null)}>Discard</Btn>
             </div>
             <div style={{ color: C.muted, fontFamily: FONT, fontSize: 10 }}>Drafted by the assistant. Check it before you rely on it.</div>

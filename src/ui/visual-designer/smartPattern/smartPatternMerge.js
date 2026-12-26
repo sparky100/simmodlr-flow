@@ -25,3 +25,15 @@ export function mergeSmartProposal(current = {}, proposal = {}) {
     ...mergeAiRegisters(current, proposal),
   };
 }
+
+
+const FINGERPRINT_PARTS = ["entityTypes", "stateVariables", "bEvents", "cEvents", "queues", "skills", "containerTypes", "distances", "epoch", "timeUnit"];
+
+/**
+ * What a proposal depends on. Two models with the same fingerprint give the same proposal the same result,
+ * so a new object (Draw laying out cards, a save, a reload) is not a change, and moving a card or
+ * renaming the model is not either. Only the parts the AI reads and writes count.
+ */
+export function modelFingerprint(model) {
+  return JSON.stringify(FINGERPRINT_PARTS.map(k => model?.[k] ?? null));
+}
