@@ -5,6 +5,7 @@
 // for a short while, and the result is checked in plain terms. The user's own model is never
 // touched, and nothing here is saved.
 
+import { checkFit } from "./smartPatternFit.js";
 import { buildEngine } from "../../../engine/index.js";
 import { validateModel } from "../../../engine/validation.js";
 import { resolveSchedulePattern } from "../../../engine/schedule-pattern.js";
@@ -123,7 +124,11 @@ export function checkProposal(before, after, options = {}) {
   if (changes.removed.length) {
     add("warn", "Removes things", `This would remove ${names(changes.removed).join(", ")}. You didn't necessarily ask for that.`);
   }
-  if (rules.errors?.length) return { findings, blocking: true, stats: null, changes };
+  // Does it fit the model it changes (nothing built beside it, existing staff reused, every service covered)?
+  for (const f of checkFit(before, after, changes)) add(f.level, f.title, f.text);
+  if (rules.errors?.length || findings.some(f => f.level === "error" && f.title === "Built beside your model")) {
+    return { findings, blocking: true, stats: null, changes };
+  }
 
   // 3. The trial run.
   const horizon = trialHorizon(after);
