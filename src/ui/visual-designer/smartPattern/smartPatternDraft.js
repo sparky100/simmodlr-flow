@@ -8,6 +8,7 @@
 import { callModelBuilder, streamModelBuilder } from "../../../llm/apiClient.js";
 import { buildModelBuilderSystemPrompt, buildModelBuilderUserMessage } from "../../../llm/model-builder-prompts.js";
 import { unwrapProposedModel, sanitiseRawModel } from "../../editors/AiGeneratedModelPanel.jsx";
+import { staffQuestion } from "./smartPatternFit.js";
 import { validateModel } from "../../../engine/validation.js";
 
 export const SMART_PATTERN_ID = "smart-pattern";
@@ -21,6 +22,7 @@ export const SMART_RULES = [
   "Keep every other element, name, id and number exactly as it is. Do not rename, reorder or remove anything I did not mention.",
   "If staff need weekly shifts and the model has no epoch, set one that starts on a Monday at 00:00.",
   "You always have the model you need: it is sent with this message, or the message says it is empty. Never ask me to paste, send or show the model, and never use technical words such as JSON, C-events, B-events or schema when you talk to me; speak in plain words about customers, staff, queues and services.",
+  "If I name staff needed at a service and the service is run today by something with a different name, do not just create all the named staff: the existing one may be one of them. If I have answered that it is one of them, rename that one (keep its id, count, shifts and breakdowns) and add only the staff still missing; if I said it is someone else, keep it and add all the named staff, so the service needs them all together. If every named staff type already exists, use them and do not ask.",
   "Ask at most one short question, and only when my request truly could mean two different things (for example which of several services I mean, or whether new staff replace the current ones or join them). If a number is missing, assume a sensible one instead and say so in the explanation. Otherwise do not ask me to confirm: respond with intent \"refine\" and the complete proposedModel.",
 ].join(" ");
 
@@ -123,6 +125,9 @@ export async function draftSmartChange({ model, turns = [], text, anchor = null,
   }
 
   let proposal = unwrapProposedModel(sanitiseRawModel(response.proposedModel));
+  // Before putting new staff in place of whoever runs the service now, ask who that is (once).
+  const staffAsk = staffQuestion(model, proposal, turns);
+  if (staffAsk) return { type: "clarify", question: staffAsk, asked: "staff" };
   let validation = validateModel(proposal);
   for (let i = 0; i < MAX_MODEL_RETRIES && validation.errors?.length; i++) {
     const detail = validation.errors.map(e => `[${e.code}] ${e.message}`).join("\n");
