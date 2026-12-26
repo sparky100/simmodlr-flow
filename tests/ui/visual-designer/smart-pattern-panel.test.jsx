@@ -87,6 +87,7 @@ describe("Smart pattern panel", () => {
     render(<SmartPatternPanel model={base()} canEdit onApply={() => {}} onClose={() => {}} client={client} />);
     await ask(user, "add doctors");
     expect(await screen.findByRole("alert")).toHaveTextContent("The AI service is unavailable.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("names the selected card, and is about the whole model when none is selected", () => {
@@ -106,15 +107,50 @@ describe("Smart pattern panel", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("won't apply a change prepared for a model that has since changed", async () => {
+  it("treats a new copy of the same model, a rename or a moved card as no change at all", async () => {
     const user = userEvent.setup();
+    const onApply = vi.fn();
     const client = fakeClient({ intent: "refine", proposedModel: withDoctor() });
     const model = base();
-    const { rerender } = render(<SmartPatternPanel model={model} canEdit onApply={() => {}} onClose={() => {}} client={client} />);
+    const { rerender } = render(<SmartPatternPanel model={model} canEdit onApply={onApply} onClose={() => {}} client={client} />);
     await ask(user, "needs a doctor too");
     await screen.findByLabelText("Proposed change", {}, { timeout: 15000 });
-    rerender(<SmartPatternPanel model={{ ...model, name: "edited meanwhile" }} canEdit onApply={() => {}} onClose={() => {}} client={client} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled());
-    expect(screen.getByText(/model changed since this was prepared/i)).toBeInTheDocument();
+    rerender(<SmartPatternPanel model={{ ...structuredClone(model), name: "Renamed meanwhile", graph: { nodes: [] } }} canEdit onApply={onApply} onClose={() => {}} client={client} />);
+    expect(screen.queryByText(/changed the model/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const applied = onApply.mock.calls[0][0];
+    expect(applied.name).toBe("Renamed meanwhile"); // what changed meanwhile is kept
+    expect(applied.entityTypes.map(e => e.name)).toContain("Doctor");
+  });
+
+  it("won't apply a change prepared before the user really changed the model, and offers to redo it", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    const client = fakeClient({ intent: "refine", proposedModel: withDoctor() });
+    const model = base();
+    const { rerender } = render(<SmartPatternPanel model={model} canEdit onApply={onApply} onClose={() => {}} client={client} />);
+    await ask(user, "needs a doctor too");
+    await screen.findByLabelText("Proposed change", {}, { timeout: 15000 });
+    const edited = structuredClone(model);
+    edited.queues[0].name = "Edited queue";
+    rerender(<SmartPatternPanel model={edited} canEdit onApply={onApply} onClose={() => {}} client={client} />);
+    expect(screen.getByText(/You changed the model while this was being prepared/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Redo this request" }));
+    await screen.findByText(/Working out|Running a short trial|WILL CHANGE/);
+    await waitFor(() => expect(client.stream).toHaveBeenCalledTimes(2), { timeout: 15000 });
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failure in the chat with a Try again button", async () => {
+    const user = userEvent.setup();
+    const stream = vi.fn()
+      .mockRejectedValueOnce(new Error("The AI service is unavailable."))
+      .mockResolvedValueOnce({ intent: "clarify", questions: ["How many doctors?"] });
+    render(<SmartPatternPanel model={base()} canEdit onApply={() => {}} onClose={() => {}} client={{ system: () => "", stream, call: async () => null }} />);
+    await ask(user, "add doctors");
+    await screen.findByText("The AI service is unavailable.");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("How many doctors?")).toBeInTheDocument();
   });
 });

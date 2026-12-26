@@ -1540,7 +1540,7 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
               model={model}
               canEdit={canEdit}
               anchor={inspectorNodeId ? graph.nodes.find(node => node.id === inspectorNodeId) : null}
-              onApply={applyModel}
+              onApply={(next) => { applyModel(next); if (isMobile) setSmartOpen(false); }}
               onClose={() => setSmartOpen(false)}
             />
           )}

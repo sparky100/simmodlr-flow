@@ -32,6 +32,16 @@ export function isEmptyModel(model) {
 export const EMPTY_MODEL_NOTE =
   "The model is empty: there is nothing to keep. Build what I ask from scratch as a complete, working model (arrivals, a waiting area, the activity, an exit, and the staff or resources I mention), with sensible numbers, and say in the explanation what you assumed. Only ask a question if something essential is missing, and make it a plain one.";
 
+const AFFIRMATIVE = /^\s*(yes|yeah|yep|yup|y|ok|okay|sure|fine|go ahead|go on|do it|please do|that'?s fine|sounds good|yes please)\W*$/i;
+export const ACCEPT_TEXT =
+  "Yes. Use the example or value you suggested. For any other number I haven't given, assume a sensible one and tell me what you assumed. Make the change now: respond with intent \"refine\" and the complete proposedModel, and do not ask another question.";
+
+/** A bare "yes" after a question from the assistant means "use your example": spell that out for the AI. */
+export function expandReply(text, turns = []) {
+  const last = turns[turns.length - 1];
+  return last?.role === "assistant" && AFFIRMATIVE.test(String(text || "")) ? ACCEPT_TEXT : text;
+}
+
 const TYPE_WORDS = { source: "arrivals", queue: "waiting area", activity: "activity", sink: "exit", container: "container" };
 
 /** A sentence telling the AI which card the user has selected, or "" when nothing is. */
@@ -63,7 +73,7 @@ const asText = (v) => (Array.isArray(v) ? v.filter(Boolean).join("\n") : (typeof
 export async function draftSmartChange({ model, turns = [], text, anchor = null, client = defaultClient }) {
   const system = client.system();
   const note = anchorNote(anchor);
-  const userText = [text, note, isEmptyModel(model) ? EMPTY_MODEL_NOTE : "", SMART_RULES].filter(Boolean).join("\n\n");
+  const userText = [expandReply(text, turns), note, isEmptyModel(model) ? EMPTY_MODEL_NOTE : "", SMART_RULES].filter(Boolean).join("\n\n");
   let messages = [...wire(turns), { role: "user", content: buildModelBuilderUserMessage(userText, model) }];
 
   let response;
@@ -100,10 +110,15 @@ export async function draftSmartChange({ model, turns = [], text, anchor = null,
   for (let i = 0; i < MAX_MISSING_RETRIES && !response.proposedModel; i++) {
     messages = [...messages,
       { role: "assistant", content: JSON.stringify({ intent: response.intent, explanation: response.explanation || null }) },
-      { role: "user", content: "Your last reply had no proposedModel. Respond again with the full JSON envelope, intent \"refine\", and the complete proposedModel. Do not ask a question." }];
+      { role: "user", content: "Your last reply had no proposedModel. Respond again with the full JSON envelope, intent \"refine\", and the complete proposedModel. Do not ask a question: where a number is missing, assume a sensible one and say so in the explanation." }];
     try { response = (await client.call(system, messages)) || response; } catch { break; }
   }
-  if (!response.proposedModel) return { type: "error", message: "The AI didn't come back with a change. Try saying it another way." };
+  if (!response.proposedModel) {
+    // The AI answered in words but built nothing. Show what it said rather than going quiet.
+    const said = asText(response.questions) || asText(response.explanation) || asText(response.summary);
+    if (said && !ASKS_FOR_MODEL.test(said)) return { type: "clarify", question: said };
+    return { type: "error", message: "I couldn't turn that into a change. Try saying it another way." };
+  }
 
   let proposal = unwrapProposedModel(sanitiseRawModel(response.proposedModel));
   let validation = validateModel(proposal);

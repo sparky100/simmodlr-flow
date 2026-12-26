@@ -5,7 +5,7 @@ import { addVisualPattern } from "../../../src/ui/visual-designer/graph-operatio
 import { describeChanges, changeLines } from "../../../src/ui/visual-designer/smartPattern/smartPatternChanges.js";
 import { mergeSmartProposal } from "../../../src/ui/visual-designer/smartPattern/smartPatternMerge.js";
 import { checkProposal, onShiftAt, servicesOutsideShifts, trialHorizon } from "../../../src/ui/visual-designer/smartPattern/smartPatternTrial.js";
-import { draftSmartChange, anchorNote, SMART_RULES, isEmptyModel, EMPTY_MODEL_NOTE } from "../../../src/ui/visual-designer/smartPattern/smartPatternDraft.js";
+import { draftSmartChange, anchorNote, SMART_RULES, isEmptyModel, EMPTY_MODEL_NOTE, expandReply, ACCEPT_TEXT } from "../../../src/ui/visual-designer/smartPattern/smartPatternDraft.js";
 
 const empty = () => ({ entityTypes: [], stateVariables: [], queues: [], bEvents: [], cEvents: [] });
 const base = () => structuredClone(addVisualPattern(empty(), "single-queue").model);
@@ -262,5 +262,27 @@ describe("Smart pattern on an empty model and on a model that asks for JSON", ()
     expect(call).toHaveBeenCalledTimes(1);
     expect(r.type).toBe("error");
     expect(r.message).not.toMatch(/json/i);
+  });
+});
+
+describe("Smart pattern replies that go quiet", () => {
+  const empty = () => ({ entityTypes: [], stateVariables: [], queues: [], bEvents: [], cEvents: [] });
+  it("takes a bare yes after a question as accepting the example", async () => {
+    const turns = [{ role: "user", content: "x" }, { role: "assistant", content: "How often do customers arrive (for example, one every 10 minutes)?" }];
+    for (const yes of ["Yes", "yes.", "ok", "Sure!", "go ahead", "Yes please"]) expect(expandReply(yes, turns)).toBe(ACCEPT_TEXT);
+    expect(expandReply("Yes", [])).toBe("Yes");
+    expect(expandReply("every 5 minutes", turns)).toBe("every 5 minutes");
+    const stream = vi.fn(async () => ({ intent: "clarify", questions: ["q"] }));
+    await draftSmartChange({ model: empty(), turns, text: "Yes", client: { system: () => "S", stream, call: vi.fn() } });
+    expect(stream.mock.calls[0][1].at(-1).content).toContain(ACCEPT_TEXT);
+  });
+  it("shows what the AI said when it answers in words and builds nothing", async () => {
+    const said = { intent: "answer", explanation: "I assumed one customer every 10 minutes and need a doctor count." };
+    const r = await draftSmartChange({ model: empty(), text: "Yes", client: { system: () => "S", stream: async () => said, call: async () => said } });
+    expect(r).toEqual({ type: "clarify", question: said.explanation });
+  });
+  it("gives a plain error when it says nothing useful at all", async () => {
+    const r = await draftSmartChange({ model: empty(), text: "x", client: { system: () => "S", stream: async () => ({ intent: "refine" }), call: async () => ({ intent: "refine" }) } });
+    expect(r.type).toBe("error");
   });
 });
