@@ -58,7 +58,7 @@ export function SmartPatternPanel({ model, canEdit, anchor = null, onApply, onCl
     const base = model;
     const result = await draftSmartChange({ model: base, turns: prior, text, anchor, client });
     if (result.type === "clarify") {
-      setTurns(t => [...t, { role: "assistant", content: result.question, wireContent: JSON.stringify({ intent: "clarify", questions: result.question, proposedModel: null }) }]);
+      setTurns(t => [...t, { role: "assistant", content: result.question, asked: result.asked, wireContent: JSON.stringify({ intent: "clarify", questions: result.question, proposedModel: null }) }]);
       setBusy(null);
       return;
     }

@@ -8,6 +8,7 @@
 import { callModelBuilder, streamModelBuilder } from "../../../llm/apiClient.js";
 import { buildModelBuilderSystemPrompt, buildModelBuilderUserMessage } from "../../../llm/model-builder-prompts.js";
 import { unwrapProposedModel, sanitiseRawModel } from "../../editors/AiGeneratedModelPanel.jsx";
+import { staffQuestion } from "./smartPatternFit.js";
 import { validateModel } from "../../../engine/validation.js";
 
 export const SMART_PATTERN_ID = "smart-pattern";
@@ -15,11 +16,14 @@ const MAX_MODEL_RETRIES = 2;
 const MAX_MISSING_RETRIES = 1;
 
 export const SMART_RULES = [
-  "Make the smallest change that does what I ask.",
+  "Make the smallest change that does what I ask, inside the model I already have. Do not build a second model beside it, unless I explicitly ask for a separate service or stream (for example a pharmacy with its own arrivals).",
+  "If staff or resources I name already exist in the model (same name, or the same thing with a different number or plural), use them: keep their numbers, shifts and breakdowns. Add only what is missing. Leave arrivals, queues and routes alone unless I ask about them.",
+  "\"Each service\" or \"every service\" means all of the services in the model, not just one. If I selected a card, my request is about that card.",
   "Keep every other element, name, id and number exactly as it is. Do not rename, reorder or remove anything I did not mention.",
   "If staff need weekly shifts and the model has no epoch, set one that starts on a Monday at 00:00.",
   "You always have the model you need: it is sent with this message, or the message says it is empty. Never ask me to paste, send or show the model, and never use technical words such as JSON, C-events, B-events or schema when you talk to me; speak in plain words about customers, staff, queues and services.",
-  "If you need a number I haven't given (how many people, how often, how long), ask one short question and set intent to \"clarify\". Otherwise do not ask me to confirm: respond with intent \"refine\" and the complete proposedModel.",
+  "If I name staff needed at a service and the service is run today by something with a different name, do not just create all the named staff: the existing one may be one of them. If I have answered that it is one of them, rename that one (keep its id, count, shifts and breakdowns) and add only the staff still missing; if I said it is someone else, keep it and add all the named staff, so the service needs them all together. If every named staff type already exists, use them and do not ask.",
+  "Ask at most one short question, and only when my request truly could mean two different things (for example which of several services I mean, or whether new staff replace the current ones or join them). If a number is missing, assume a sensible one instead and say so in the explanation. Otherwise do not ask me to confirm: respond with intent \"refine\" and the complete proposedModel.",
 ].join(" ");
 
 const MODEL_PARTS = ["entityTypes", "stateVariables", "bEvents", "cEvents", "queues"];
@@ -30,7 +34,7 @@ export function isEmptyModel(model) {
 }
 
 export const EMPTY_MODEL_NOTE =
-  "The model is empty: there is nothing to keep. Build what I ask from scratch as a complete, working model (arrivals, a waiting area, the activity, an exit, and the staff or resources I mention), with sensible numbers, and say in the explanation what you assumed. Only ask a question if something essential is missing, and make it a plain one.";
+  "The model is empty: there is nothing to keep and nothing to ask. Build it now, with no questions first, as one complete, working model: arrivals, one waiting area, one service that needs every kind of staff I name together (for staff needed together use the engine's seize-together rule, so the service starts only when all of them are free), and an exit. Use sensible numbers for anything I did not give, and state the numbers you assumed in the explanation.";
 
 const AFFIRMATIVE = /^\s*(yes|yeah|yep|yup|y|ok|okay|sure|fine|go ahead|go on|do it|please do|that'?s fine|sounds good|yes please)\W*$/i;
 export const ACCEPT_TEXT =
@@ -121,6 +125,9 @@ export async function draftSmartChange({ model, turns = [], text, anchor = null,
   }
 
   let proposal = unwrapProposedModel(sanitiseRawModel(response.proposedModel));
+  // Before putting new staff in place of whoever runs the service now, ask who that is (once).
+  const staffAsk = staffQuestion(model, proposal, turns);
+  if (staffAsk) return { type: "clarify", question: staffAsk, asked: "staff" };
   let validation = validateModel(proposal);
   for (let i = 0; i < MAX_MODEL_RETRIES && validation.errors?.length; i++) {
     const detail = validation.errors.map(e => `[${e.code}] ${e.message}`).join("\n");
