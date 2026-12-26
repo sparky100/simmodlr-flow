@@ -126,7 +126,7 @@ export function checkProposal(before, after, options = {}) {
   }
   // Does it fit the model it changes (nothing built beside it, existing staff reused, every service covered)?
   for (const f of checkFit(before, after, changes)) add(f.level, f.title, f.text);
-  if (rules.errors?.length || findings.some(f => f.level === "error" && f.title === "Built beside your model")) {
+  if (rules.errors?.length) {
     return { findings, blocking: true, stats: null, changes };
   }
 

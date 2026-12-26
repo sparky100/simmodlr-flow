@@ -15,7 +15,7 @@ const MAX_MODEL_RETRIES = 2;
 const MAX_MISSING_RETRIES = 1;
 
 export const SMART_RULES = [
-  "Make the smallest change that does what I ask, inside the model I already have. Never build a second model beside it.",
+  "Make the smallest change that does what I ask, inside the model I already have. Do not build a second model beside it, unless I explicitly ask for a separate service or stream (for example a pharmacy with its own arrivals).",
   "If staff or resources I name already exist in the model (same name, or the same thing with a different number or plural), use them: keep their numbers, shifts and breakdowns. Add only what is missing. Leave arrivals, queues and routes alone unless I ask about them.",
   "\"Each service\" or \"every service\" means all of the services in the model, not just one. If I selected a card, my request is about that card.",
   "Keep every other element, name, id and number exactly as it is. Do not rename, reorder or remove anything I did not mention.",

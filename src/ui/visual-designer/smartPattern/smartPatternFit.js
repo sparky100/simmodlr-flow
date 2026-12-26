@@ -36,8 +36,8 @@ export function checkFit(before, after, changes) {
   const touchedExisting = changed("queues").length + changed("cEvents").length + changed("bEvents").length;
   if (hadArrivals && addedArrivals.length && added("queues").length && added("cEvents").length && !touchedExisting) {
     findings.push({
-      level: "error", title: "Built beside your model",
-      text: "This adds new arrivals, a queue and a service next to what you already have, and changes none of it. Ask for the change to your existing service instead.",
+      level: "warn", title: "Built beside your model",
+      text: "This adds new arrivals, a queue and a service next to what you already have, and changes none of it. That is right if you asked for a separate stream (a pharmacy with its own arrivals, say). If you meant your existing service, ask again.",
     });
   }
 

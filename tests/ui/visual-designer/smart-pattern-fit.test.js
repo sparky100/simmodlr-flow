@@ -56,12 +56,31 @@ describe("one service with a different server", () => {
     expect(result.blocking).toBe(false);
   });
 
-  it("blocks a second model built beside the first, leaving the first alone", () => {
+  it("warns, without blocking, about a second model built beside the first", () => {
     const before = clerkModel();
     const after = structuredClone(addVisualPattern(before, "single-queue").model); // new source, queue, service, exit
     const result = checkProposal(before, after);
-    expect(find(result, "Built beside your model")).toBeTruthy();
-    expect(result.blocking).toBe(true);
+    const f = find(result, "Built beside your model");
+    expect(f?.level).toBe("warn");
+    expect(result.blocking).toBe(false);
+  });
+
+  it("applies an explicit request for a separate service: its own arrivals, queue and service, the first left alone", () => {
+    const before = clerkModel();
+    const after = structuredClone(addVisualPattern(before, "single-queue").model);
+    after.entityTypes.push(staff("Pharmacist"));
+    const rule = after.cEvents.find(c => c.id === "pat_sq_serve_2");
+    rule.condition = rule.condition.replace(/Server 2/g, "Pharmacist");
+    rule.effect = rule.effect.map(e => e.replace(/Server 2/g, "Pharmacist"));
+    after.entityTypes = after.entityTypes.filter(e => e.name !== "Server 2");
+    const result = checkProposal(before, after);
+    expect(result.blocking).toBe(false); // nothing stops Apply; the note just says what it did
+    expect(result.findings.some(f => f.level === "error")).toBe(false);
+    expect(result.changes.changed).toEqual([]); // the existing service was not touched
+  });
+
+  it("tells the AI a separate stream is fine when asked for explicitly", () => {
+    expect(SMART_RULES).toMatch(/unless I explicitly ask for a separate service or stream/);
   });
 });
 
@@ -96,7 +115,7 @@ describe("staff that already exist", () => {
   it("tells the AI to reuse staff that match and keep their numbers and shifts", () => {
     expect(SMART_RULES).toMatch(/already exist/);
     expect(SMART_RULES).toMatch(/keep their numbers, shifts and breakdowns/);
-    expect(SMART_RULES).toMatch(/Never build a second model beside it/);
+    expect(SMART_RULES).toMatch(/Do not build a second model beside it/);
   });
 });
 
