@@ -469,11 +469,13 @@ function SelectionRectSuppressor() {
 function CanvasControls({ toolbarEl, canEdit, onResetLayout, onTidySections, overlappingSections = [], hasSections, connecting, fitNodeRef, fitAllRef, focusSectionRef, setFocusedSectionId, onOverview, onExpandAll, sectionsView, detailView = !sectionsView }) {
   const { C } = useTheme();
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const { isMobile: phoneTools } = useViewport();
   const panelBtnStyle = {
     background: C.surface, border: `1px solid ${C.border}`, borderRadius: 4,
     color: C.muted, cursor: "pointer", fontFamily: SANS,
     fontSize: 10, fontWeight: 600, letterSpacing: 0.5, padding: "5px 9px",
     flexShrink: 0, whiteSpace: "nowrap",
+    ...(phoneTools ? { minHeight: 40, padding: "8px 12px", fontSize: 11 } : {}),
   };
   const { fitView } = useFitNodeRef({ fitNodeRef, fitAllRef });
 

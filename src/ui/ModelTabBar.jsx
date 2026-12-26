@@ -1,6 +1,7 @@
 // ui/ModelTabBar.jsx — Two-level tab navigation: mode selector bar + contextual sub-tab bar
 import { RADIUS, Z, alpha, SHADOW } from "./shared/tokens.js";
 import { useTheme } from "./shared/ThemeContext.jsx";
+import { useViewport } from "./shared/hooks.js";
 
 // ── Inline SVG icons ─────────────────────────────────────────────────────────
 
@@ -56,6 +57,7 @@ export function ModelTabBar({
   onPrintDefinition = null,
 }) {
   const { C, FONT } = useTheme();
+  const { isMobile } = useViewport();
 
   const tabIssueLabel = tabId => {
     const counts = tabIssueCounts[tabId];
@@ -128,7 +130,7 @@ export function ModelTabBar({
     const accessibleLabel = t.id === "ai" ? "AI Designer" : t.label;
     const issueCounts = tabIssueCounts[t.id];
     return (
-      <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+      <button key={t.id} type="button" data-tap="" role="tab" aria-selected={tab === t.id}
         aria-label={`${accessibleLabel}${tabIssueLabel(t.id) ? `, ${tabIssueLabel(t.id)}` : ""}`}
         onClick={() => { setTab(t.id); setShowMoreTabs(false); }}
         style={{
@@ -159,12 +161,12 @@ export function ModelTabBar({
         {/* Primary Design bar */}
         <div style={{
           display: "flex", alignItems: "center", gap: 6,
-          padding: "8px 16px",
+          padding: isMobile ? "6px 10px" : "8px 16px",
           borderBottom: defineActive ? "none" : `1px solid ${C.border}`,
           background: C.surface, flexShrink: 0, flexWrap: "wrap",
         }}>
           {drawTab && (
-            <button type="button" aria-pressed={tab === "visual"}
+            <button type="button" data-tap="" aria-pressed={tab === "visual"}
               onClick={() => setTab("visual")}
               style={btnTabStyle(tab === "visual")}
             >
@@ -173,7 +175,7 @@ export function ModelTabBar({
             </button>
           )}
           {describeTab && (
-            <button type="button" aria-pressed={tab === "ai"}
+            <button type="button" data-tap="" aria-pressed={tab === "ai"}
               onClick={() => setTab("ai")}
               style={btnTabStyle(tab === "ai")}
             >
@@ -182,7 +184,7 @@ export function ModelTabBar({
             </button>
           )}
           {defineTabs.length > 0 && (
-            <button type="button" aria-pressed={defineActive}
+            <button type="button" data-tap="" aria-pressed={defineActive}
               onClick={() => { if (!defineActive && firstDefineTab) setTab(firstDefineTab.id); }}
               style={btnTabStyle(defineActive)}
             >
@@ -191,7 +193,7 @@ export function ModelTabBar({
             </button>
           )}
           {validateTab && (
-            <button type="button" aria-pressed={tab === "validate"}
+            <button type="button" data-tap="" aria-pressed={tab === "validate"}
               onClick={() => setTab("validate")}
               style={btnTabStyle(tab === "validate")}
             >
@@ -201,7 +203,7 @@ export function ModelTabBar({
             </button>
           )}
           <div style={{ flex: 1 }} />
-          {onPrintDefinition && (
+          {onPrintDefinition && !isMobile && (
             <button type="button" title="View model definition" onClick={onPrintDefinition}
               style={btnTabStyle(false)}>
               View definition
@@ -213,7 +215,7 @@ export function ModelTabBar({
         {defineActive && defineTabs.length > 0 && (
           <div style={{
             display: "flex", alignItems: "center", gap: 4,
-            padding: "5px 16px 5px 32px",
+            padding: isMobile ? "4px 10px" : "5px 16px 5px 32px",
             borderBottom: `1px solid ${C.border}`,
             background: C.bg, flexShrink: 0, flexWrap: "wrap",
           }}>
@@ -221,7 +223,7 @@ export function ModelTabBar({
               const issueCounts = tabIssueCounts[t.id];
               const isActive = tab === t.id;
               return (
-                <button key={t.id} type="button" aria-pressed={isActive}
+                <button key={t.id} type="button" data-tap="" aria-pressed={isActive}
                   onClick={() => setTab(t.id)}
                   style={{
                     background: isActive ? C.panel : "transparent",
@@ -249,7 +251,7 @@ export function ModelTabBar({
   return (
     <>
       {/* Mode selector bar */}
-      <div aria-label={isCompactLayout ? "Mobile model workflow" : "Model workflow modes"} style={{ display: "flex", alignItems: "center", flexWrap: "nowrap", overflowX: "auto", WebkitOverflowScrolling: "touch", gap: 6, padding: "8px 16px", borderBottom: `1px solid ${C.border}`, background: C.bg, flexShrink: 0 }}>
+      <div aria-label={isCompactLayout ? "Mobile model workflow" : "Model workflow modes"} style={{ display: "flex", alignItems: "center", flexWrap: "nowrap", overflowX: "auto", WebkitOverflowScrolling: "touch", gap: 6, padding: isMobile ? "6px 10px" : "8px 16px", borderBottom: `1px solid ${C.border}`, background: C.bg, flexShrink: 0 }}>
         {DISPLAY_MODES.map(mode => {
           const selected = activeMode.id === mode.id;
           const modeCounts = mode.tabs.filter(t => t !== "validate").reduce((acc, tabId) => {
@@ -258,7 +260,7 @@ export function ModelTabBar({
           }, { errors: 0, warnings: 0 });
           return (
             <button
-              key={mode.id} type="button" aria-pressed={selected}
+              key={mode.id} type="button" data-tap="" aria-pressed={selected}
               onClick={() => setTab(mode.primaryTab)}
               style={{
                 background: selected ? C.panel : C.surface,
@@ -302,6 +304,7 @@ export function ModelTabBar({
             <div style={{ width: 1, background: C.border, margin: "6px 4px", alignSelf: "stretch" }} />
             <button
               type="button"
+              data-tap=""
               aria-pressed={aiSidebarOpen}
               onClick={onToggleAiSidebar}
               title="Simulation Assistant — ask for help building or improving this model"
@@ -315,7 +318,7 @@ export function ModelTabBar({
               }}
             >
               <span aria-hidden="true">✨</span>
-              Simulation Assistant
+              {isMobile ? "Assistant" : "Simulation Assistant"}
             </button>
           </div>
         )}
