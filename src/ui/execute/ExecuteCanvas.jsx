@@ -34,6 +34,7 @@ import { useTheme } from "../shared/ThemeContext.jsx";
 import { resolveEntityIconKey } from "../shared/entityIcons.jsx";
 import { formatReadout } from "../shared/utils.js";
 import { NodeDetailSidebar } from "./NodeDetailSidebar.jsx";
+import { RunStageList } from "./RunStageList.jsx";
 import { DockedSidePanel } from "../shared/DockedSidePanel.jsx";
 import { useResizableWidth } from "../shared/ResizeHandle.jsx";
 import { useViewport, BP } from "../shared/hooks.js";
@@ -699,6 +700,16 @@ export function ExecuteCanvas({
   const canvasWrapRef = useRef(null);
   const inspectorSize = useResizableWidth({ storageKey: "flow.runInspectorWidth", defaultWidth: 340, min: 280, max: 560 });
   const isNarrowViewport = useViewport().width < BP.mobile;
+  // On a phone the diagram is unreadable, so Run shows the stages as a list by default;
+  // the choice is remembered.
+  const [phoneView, setPhoneView] = useState(() => {
+    try { return localStorage.getItem("des.run.phoneView") === "diagram" ? "diagram" : "list"; } catch { return "list"; }
+  });
+  const choosePhoneView = view => {
+    setPhoneView(view);
+    try { localStorage.setItem("des.run.phoneView", view); } catch { /* storage unavailable (private mode) — non-critical */ }
+  };
+  const showStageList = isNarrowViewport && phoneView === "list";
   const [autoFillHeight, setAutoFillHeight] = useState(null);
   const [userCanvasHeight, setUserCanvasHeight] = useState(() => {
     try {
@@ -765,7 +776,7 @@ export function ExecuteCanvas({
       window.removeEventListener("resize", measure);
       window.removeEventListener("orientationchange", measure);
     };
-  }, [hasSnap]);
+  }, [hasSnap, showStageList]);
 
   useEffect(() => {
     const pointerY = (event) => (event.touches ? event.touches[0]?.clientY : event.clientY);
@@ -1234,6 +1245,64 @@ export function ExecuteCanvas({
         flashNames={flashSwitches}
       />
 
+      {isNarrowViewport && (
+        <div role="group" aria-label="Run view" style={{ display: "flex", gap: 0 }}>
+          {[["list", "Stages"], ["diagram", "Diagram"]].map(([id, label], i) => (
+            <button
+              key={id}
+              type="button"
+              data-tap=""
+              aria-pressed={phoneView === id}
+              onClick={() => choosePhoneView(id)}
+              style={{
+                flex: 1, fontFamily: FONT, fontSize: 12, fontWeight: 700, cursor: "pointer",
+                background: phoneView === id ? `${C.accent}22` : C.panel,
+                color: phoneView === id ? C.accent : C.muted,
+                border: `1px solid ${phoneView === id ? C.accent : C.border}`,
+                borderRadius: i === 0 ? "6px 0 0 6px" : "0 6px 6px 0",
+                borderLeft: i === 1 ? "none" : undefined,
+              }}
+            >{label}</button>
+          ))}
+        </div>
+      )}
+      {showStageList && (
+        <>
+          <RunStageList
+            nodes={flowNodes.filter(n => n.type !== "sectionPanel").map(n => ({ ...n.data, x: n.position.x, y: n.position.y }))}
+            sections={model.sections}
+            selectedLabel={selectedNodeDetail?.label ?? null}
+            onSelect={node => {
+              onNodeSelect?.(node.label ?? null);
+              if (node.type === "queue" || node.type === "activity") {
+                onNodeDetailSelect?.({
+                  nodeType: node.type === "queue" ? "queueNode" : "activityNode",
+                  label: node.label ?? null,
+                  refId: node.refId ?? null,
+                });
+              }
+            }}
+          />
+          <DockedSidePanel
+            open={Boolean(selectedNodeDetail)}
+            size={inspectorSize}
+            resizeLabel="Resize inspector"
+            bottomSheet
+            sheetLabel="Inspector"
+          >
+            <NodeDetailSidebar
+              selectedNode={selectedNodeDetail}
+              onClose={() => onNodeDetailSelect?.(null)}
+              onEntitySelect={onEntitySelect}
+              snap={snap}
+              serverTypeIndex={serverTypeIndex}
+              model={model}
+              sectionDetail={selectedSectionDetail}
+            />
+          </DockedSidePanel>
+        </>
+      )}
+      {!showStageList && (<>
       <div style={{
         display: "flex",
         position: "relative",
@@ -1343,6 +1412,7 @@ export function ExecuteCanvas({
       >
         <div style={{ width: 44, height: 3, borderRadius: 999, background: C.border }} />
       </div>
+      </>)}
     </div>
   );
 }
