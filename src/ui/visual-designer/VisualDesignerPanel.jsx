@@ -342,6 +342,9 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
   const [pendingDelete, setPendingDelete] = useState(null);
   const [selectedPatternId, setSelectedPatternId] = useState(VISUAL_PATTERNS[0]?.id || "");
   const [smartOpen, setSmartOpen] = useState(false);
+  // On a phone the palette is not a column beside the diagram (it left the diagram a sliver):
+  // it is a full-screen sheet opened from "Add to model" and closed after something is added.
+  const [phonePaletteOpen, setPhonePaletteOpen] = useState(false);
   const [paletteCollapsed, setPaletteCollapsed] = useState(() => {
     try { return localStorage.getItem("des.palette.collapsed") === "1"; } catch { return false; }
   });
@@ -831,19 +834,28 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
 
   const inspectorOpen = Boolean(inspectorNodeId) && !inspectorCollapsed;
 
+  const nodeCount = (graph.nodes || []).length;
+  useEffect(() => { setPhonePaletteOpen(false); }, [nodeCount, smartOpen]);
+
   return (
     <div aria-label="Visual Designer" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
 
       <div style={{ display: "flex", gap: 12, alignItems: "stretch", minWidth: 0 }}>
 
         {/* ── Node Palette ── */}
-        <div style={{
-          flexShrink: 0,
-          width: paletteCollapsed ? 44 : 300,
-          transition: "width 220ms cubic-bezier(0.4,0,0.2,1)",
-          overflow: "hidden",
-        }}>
-          {paletteCollapsed ? (
+        {(!isMobile || phonePaletteOpen) && (
+        <div
+          {...(isMobile ? { role: "dialog", "aria-label": "Add to model" } : {})}
+          style={isMobile ? {
+            position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 1000,
+            overflowY: "auto", background: C.bg, padding: 12, boxSizing: "border-box",
+          } : {
+            flexShrink: 0,
+            width: paletteCollapsed ? 44 : 300,
+            transition: "width 220ms cubic-bezier(0.4,0,0.2,1)",
+            overflow: "hidden",
+          }}>
+          {paletteCollapsed && !isMobile ? (
             /* Collapsed icon strip */
             <div style={{
               width: 44,
@@ -903,7 +915,7 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
           ) : (
             /* Expanded palette */
             <div style={{
-              width: 300,
+              width: isMobile ? "auto" : 300,
               background: C.panel,
               border: `1px solid ${C.border}`,
               borderRadius: 6,
@@ -914,13 +926,22 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
             }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ color: C.muted, fontFamily: FONT, fontSize: 10, letterSpacing: 1.5, fontWeight: 700 }}>NODE PALETTE</span>
-                <button
-                  type="button"
-                  onClick={togglePalette}
-                  title="Collapse palette"
-                  aria-label="Collapse node palette"
-                  style={ICON_BTN_BASE}
-                >‹</button>
+                {isMobile ? (
+                  <button
+                    type="button"
+                    onClick={() => setPhonePaletteOpen(false)}
+                    aria-label="Close add to model"
+                    style={{ ...ICON_BTN_BASE, border: `1px solid ${C.border}`, borderRadius: 4, padding: "10px 14px", fontSize: 13 }}
+                  >✕ Close</button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={togglePalette}
+                    title="Collapse palette"
+                    aria-label="Collapse node palette"
+                    style={ICON_BTN_BASE}
+                  >‹</button>
+                )}
               </div>
 
               {PALETTE_ITEMS.map(item => (
@@ -1188,6 +1209,7 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
             </div>
           )}
         </div>
+        )}
 
         {/* ── Canvas ── */}
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1207,6 +1229,16 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
             )}
 
             <div style={{ display: "flex", gap: 6, alignItems: "center", flex: isMobile ? 1 : undefined, minWidth: 0 }}>
+              {isMobile && canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setPhonePaletteOpen(true)}
+                  style={{
+                    background: C.accent, border: "none", borderRadius: 6, color: "#fff", cursor: "pointer",
+                    fontFamily: FONT, fontSize: 12, fontWeight: 700, minHeight: 44, padding: "0 14px", whiteSpace: "nowrap",
+                  }}
+                >＋ Add</button>
+              )}
               <div style={{ position: "relative", flex: isMobile ? 1 : undefined, minWidth: 0 }}>
                 <input
                   type="search"
@@ -1515,7 +1547,7 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
         </DockedSidePanel>
 
         {/* ── Inspector (width-animated, auto-hides when no node selected) ── */}
-        <DockedSidePanel open={inspectorOpen} size={inspectorSize} resizeLabel="Resize inspector">
+        <DockedSidePanel open={inspectorOpen} size={inspectorSize} resizeLabel="Resize inspector" bottomSheet={isMobile} sheetLabel="Inspector">
           <VisualNodeInspector
             model={model}
             graph={graph}

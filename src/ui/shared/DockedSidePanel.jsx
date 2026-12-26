@@ -7,6 +7,9 @@
 // to nothing: the panel then sits over the canvas's right edge, inside the
 // row (the row must be `position: relative`), never over the page header.
 //
+// `bottomSheet` is for details on a phone: the panel slides up from the bottom and covers about
+// two thirds of the screen, leaving the top of the diagram visible. It must have its own close button.
+//
 // `fullScreen` is for chat-style panels on a phone: the panel covers the
 // whole screen like a sheet, so its text box and buttons are all reachable.
 // The panel must give the user a way to close it.
@@ -21,12 +24,32 @@ import { ResizeHandle } from "./ResizeHandle.jsx";
  *   resizeLabel: string,
  *   overlay?: boolean,
  *   fullScreen?: boolean,
+ *   bottomSheet?: boolean,
+ *   sheetLabel?: string,
  *   children: import("react").ReactNode,
  * }} props
  */
-export function DockedSidePanel({ open, size, resizeLabel, overlay = false, fullScreen = false, children }) {
+export function DockedSidePanel({ open, size, resizeLabel, overlay = false, fullScreen = false, bottomSheet = false, sheetLabel, children }) {
   const { C } = useTheme();
   const [dragging, setDragging] = useState(false);
+
+  if (bottomSheet) {
+    if (!open) return null;
+    return (
+      <div role="dialog" aria-label={sheetLabel || resizeLabel} style={{
+        position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 1000,
+        height: "68vh",
+        background: C.panel,
+        borderTop: `1px solid ${C.border}`,
+        borderRadius: "12px 12px 0 0",
+        boxShadow: "0 -6px 24px rgba(0,0,0,0.25)",
+        display: "flex", flexDirection: "column",
+        overflow: "hidden",
+      }}>
+        {children}
+      </div>
+    );
+  }
 
   if (fullScreen) {
     if (!open) return null;

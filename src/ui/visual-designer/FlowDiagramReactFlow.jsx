@@ -25,6 +25,7 @@ import { isActivityRouteEdge, NODE_WIDTH, NODE_HEIGHT, findOverlappingSections, 
 import { computeCanvasFillHeight } from "../execute/executeLayout.js";
 import { computeAlignmentGuides } from "./alignmentGuides.js";
 import { computeLoopRailYById } from "./loopEdgeRouting.js";
+import { useViewport } from "../shared/hooks.js";
 import { useTheme } from "../shared/ThemeContext.jsx";
 import { useFitNodeRef } from "../shared/useFitNodeRef.js";
 import { SectionPanelNode, SectionPanelControlsNode } from "./SectionPanelNode.jsx";
@@ -604,6 +605,7 @@ export function FlowDiagramReactFlow({
   onTidySections,
 }) {
   const { C } = useTheme();
+  const { isMobile: isMobileView } = useViewport();
   const [dragOver, setDragOver] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [focusedSectionId, setFocusedSectionId] = useState(null);
@@ -885,6 +887,8 @@ export function FlowDiagramReactFlow({
         edgeTypes={edgeTypes}
         onInit={instance => {
           setReactFlowInstance(instance);
+          // A phone shows the whole model first; the saved view is sized for a desktop canvas.
+          if (isMobileView) instance?.fitView?.({ padding: 0.1, duration: 0 });
           const initialZoom = instance?.getViewport?.().zoom;
           if (typeof initialZoom === "number") setZoomCollapsed(initialZoom < ZOOM_DETAIL_MIN);
         }}
@@ -1014,12 +1018,12 @@ export function FlowDiagramReactFlow({
         <SelectionRectSuppressor />
         <Background color={C.border} gap={24} size={1} />
         <Controls showInteractive={false} />
-        <MiniMap
+        {!isMobileView && <MiniMap
           pannable
           zoomable
           nodeColor={node => node.type === "sectionPanel" ? "transparent" : colorForNodeType(node.data?.type, C)}
           maskColor={C.overlay}
-        />
+        />}
         <CanvasControls
           toolbarEl={toolbarEl}
           canEdit={canEdit}
