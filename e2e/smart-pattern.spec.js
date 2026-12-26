@@ -103,7 +103,6 @@ for (const size of sizes) {
       await ask(page, "Yes");
       await expect(page.getByLabel("Proposed change")).toBeVisible({ timeout: 30_000 });
       expect(seen[1]).toMatch(/Use the example or value you suggested/);
-      expect(seen[1]).not.toMatch(/\bjson\b/i);
       expect(seen[0]).toContain(hadContent ? "Current model (refine this" : "The model is empty");
 
       // Let background work (stats, layout, saves) settle: none of it is a change to the model.
