@@ -43,4 +43,15 @@ describe("DockedSidePanel", () => {
     const { container } = render(<DockedSidePanel open={false} fullScreen size={size} resizeLabel="x"><p>Body</p></DockedSidePanel>);
     expect(container).toBeEmptyDOMElement();
   });
+
+  test("bottom sheet and open: sits at the bottom of the screen as a dialog, with no resize handle", () => {
+    render(<DockedSidePanel open bottomSheet size={size} resizeLabel="Resize inspector" sheetLabel="Inspector"><p>Body</p></DockedSidePanel>);
+    expect(screen.getByRole("dialog", { name: "Inspector" })).toHaveStyle({ position: "fixed", bottom: "0px", left: "0px", right: "0px" });
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+  });
+
+  test("bottom sheet and closed: renders nothing", () => {
+    const { container } = render(<DockedSidePanel open={false} bottomSheet size={size} resizeLabel="x"><p>Body</p></DockedSidePanel>);
+    expect(container).toBeEmptyDOMElement();
+  });
 });
