@@ -131,11 +131,16 @@ for (const size of sizes) {
 
       // One Undo takes the whole change back.
       await page.getByRole("button", { name: /undo/i }).first().click();
-      await page.getByRole("button", { name: /save model/i }).click();
-      await expect.poll(async () => {
-        const row = await savedModel(service, account.id, name);
-        return row?.model_json?.entityTypes?.some(type => type.name === "Doctor") ?? true;
-      }, { timeout: 20_000 }).toBe(false);
+      if (hadContent) {
+        await page.getByRole("button", { name: /save model/i }).click();
+        await expect.poll(async () => {
+          const row = await savedModel(service, account.id, name);
+          return row?.model_json?.entityTypes?.some(type => type.name === "Doctor") ?? true;
+        }, { timeout: 20_000 }).toBe(false);
+      } else {
+        // Back to the empty canvas in one step (the app does not save a blank model over a saved one).
+        await expect(page.getByText("Canvas is empty")).toBeVisible();
+      }
     }
 
     test("an empty model: question, Yes, draft, Apply, Undo", async ({ page }) => {
