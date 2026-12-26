@@ -5,7 +5,7 @@ import { addVisualPattern } from "../../../src/ui/visual-designer/graph-operatio
 import { describeChanges, changeLines } from "../../../src/ui/visual-designer/smartPattern/smartPatternChanges.js";
 import { mergeSmartProposal } from "../../../src/ui/visual-designer/smartPattern/smartPatternMerge.js";
 import { checkProposal, onShiftAt, servicesOutsideShifts, trialHorizon } from "../../../src/ui/visual-designer/smartPattern/smartPatternTrial.js";
-import { draftSmartChange, anchorNote, SMART_RULES } from "../../../src/ui/visual-designer/smartPattern/smartPatternDraft.js";
+import { draftSmartChange, anchorNote, SMART_RULES, isEmptyModel, EMPTY_MODEL_NOTE } from "../../../src/ui/visual-designer/smartPattern/smartPatternDraft.js";
 
 const empty = () => ({ entityTypes: [], stateVariables: [], queues: [], bEvents: [], cEvents: [] });
 const base = () => structuredClone(addVisualPattern(empty(), "single-queue").model);
@@ -233,5 +233,34 @@ describe("asking the AI", () => {
     expect(none.type).toBe("error");
     const failed = await draftSmartChange({ model: base(), text: "x", client: { system: () => "", stream: async () => { throw new Error("offline"); }, call: async () => null } });
     expect(failed).toEqual({ type: "error", message: "offline" });
+  });
+});
+
+describe("Smart pattern on an empty model and on a model that asks for JSON", () => {
+  const goodModel = () => ({ entityTypes: [], stateVariables: [], queues: [], bEvents: [], cEvents: [] });
+  it("tells the AI the model is empty, and never to ask for it", async () => {
+    const stream = vi.fn(async () => ({ intent: "clarify", questions: ["How many nurses?"] }));
+    const r = await draftSmartChange({ model: goodModel(), text: "each service needs a nurse and a doctor together", client: { system: () => "S", stream, call: vi.fn() } });
+    const sent = stream.mock.calls[0][1].at(-1).content;
+    expect(isEmptyModel(goodModel())).toBe(true);
+    expect(sent).toContain(EMPTY_MODEL_NOTE);
+    expect(sent).toMatch(/Never ask me to paste/);
+    expect(r).toEqual({ type: "clarify", question: "How many nurses?" });
+  });
+  it("sends the model itself, and not the empty note, when it has content", async () => {
+    const m = { ...goodModel(), queues: [{ id: "q1", name: "Waiting", discipline: "FIFO" }] };
+    const stream = vi.fn(async () => ({ intent: "clarify", questions: ["Which one?"] }));
+    await draftSmartChange({ model: m, text: "x", client: { system: () => "S", stream, call: vi.fn() } });
+    const sent = stream.mock.calls[0][1].at(-1).content;
+    expect(sent).toContain('"name":"Waiting"');
+    expect(sent).not.toContain(EMPTY_MODEL_NOTE);
+  });
+  it("pushes back once when the AI asks for the model, then never shows that question", async () => {
+    const ask = { intent: "clarify", questions: ["Could you paste the model JSON?"] };
+    const call = vi.fn(async () => ask);
+    const r = await draftSmartChange({ model: goodModel(), text: "x", client: { system: () => "S", stream: async () => ask, call } });
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(r.type).toBe("error");
+    expect(r.message).not.toMatch(/json/i);
   });
 });
