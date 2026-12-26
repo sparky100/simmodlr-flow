@@ -5,7 +5,7 @@
 // for a short while, and the result is checked in plain terms. The user's own model is never
 // touched, and nothing here is saved.
 
-import { checkFit } from "./smartPatternFit.js";
+import { checkFit, macroCalls } from "./smartPatternFit.js";
 import { buildEngine } from "../../../engine/index.js";
 import { validateModel } from "../../../engine/validation.js";
 import { resolveSchedulePattern } from "../../../engine/schedule-pattern.js";
@@ -60,11 +60,12 @@ function coSeizedWith(model, type) {
   let plainUse = false;
   for (const rule of model.cEvents || []) {
     const text = effectText(rule.effect);
-    const co = /COSEIZE\(\s*[^,)]+,([^)]*)\)/i.exec(text);
+    const calls = macroCalls(text);
+    const co = calls.find(c => c.name === "COSEIZE");
     if (co) {
-      const types = co[1].split(",").map(t => t.replace(/:\d+\s*$/, "").trim()).filter(Boolean);
+      const types = co.args.slice(1).map(t => t.replace(/:\d+\s*$/, "").trim()).filter(Boolean);
       if (types[0] === type) types.forEach(t => together.add(t));
-    } else if (new RegExp(`ASSIGN\\([^)]*,\\s*${type.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[,)]`, "i").test(text)) {
+    } else if (calls.some(c => c.name === "ASSIGN" && c.args.slice(1).some(t => t === type))) {
       plainUse = true;
     }
   }

@@ -9,6 +9,7 @@ import { callModelBuilder, streamModelBuilder } from "../../../llm/apiClient.js"
 import { buildModelBuilderSystemPrompt, buildModelBuilderUserMessage } from "../../../llm/model-builder-prompts.js";
 import { unwrapProposedModel, sanitiseRawModel } from "../../editors/AiGeneratedModelPanel.jsx";
 import { staffQuestion } from "./smartPatternFit.js";
+import { anchorSentence, whichOneQuestion } from "./smartPatternContext.js";
 import { validateModel } from "../../../engine/validation.js";
 
 export const SMART_PATTERN_ID = "smart-pattern";
@@ -18,7 +19,7 @@ const MAX_MISSING_RETRIES = 1;
 export const SMART_RULES = [
   "Make the smallest change that does what I ask, inside the model I already have. Do not build a second model beside it, unless I explicitly ask for a separate service or stream (for example a pharmacy with its own arrivals).",
   "If staff or resources I name already exist in the model (same name, or the same thing with a different number or plural), use them: keep their numbers, shifts and breakdowns. Add only what is missing. Leave arrivals, queues and routes alone unless I ask about them.",
-  "\"Each service\" or \"every service\" means all of the services in the model, not just one. If I selected a card, my request is about that card.",
+  "\"Each service\" or \"every service\" (also all, both, every activity) means all of the services in the model, not just one. If I selected a card, my request is about that card only. If nothing is selected, there are several services or waiting areas and my request names none and does not say each or all, ask which one I mean and give their names.",
   "Keep every other element, name, id and number exactly as it is. Do not rename, reorder or remove anything I did not mention.",
   "If staff need weekly shifts and the model has no epoch, set one that starts on a Monday at 00:00.",
   "You always have the model you need: it is sent with this message, or the message says it is empty. Never ask me to paste, send or show the model, and never use technical words such as JSON, C-events, B-events or schema when you talk to me; speak in plain words about customers, staff, queues and services.",
@@ -76,7 +77,7 @@ const asText = (v) => (Array.isArray(v) ? v.filter(Boolean).join("\n") : (typeof
  */
 export async function draftSmartChange({ model, turns = [], text, anchor = null, client = defaultClient }) {
   const system = client.system();
-  const note = anchorNote(anchor);
+  const note = anchorSentence(model, anchor) || anchorNote(anchor);
   const userText = [expandReply(text, turns), note, isEmptyModel(model) ? EMPTY_MODEL_NOTE : "", SMART_RULES].filter(Boolean).join("\n\n");
   let messages = [...wire(turns), { role: "user", content: buildModelBuilderUserMessage(userText, model) }];
 
@@ -128,6 +129,8 @@ export async function draftSmartChange({ model, turns = [], text, anchor = null,
   // Before putting new staff in place of whoever runs the service now, ask who that is (once).
   const staffAsk = staffQuestion(model, proposal, turns);
   if (staffAsk) return { type: "clarify", question: staffAsk, asked: "staff" };
+  const which = whichOneQuestion({ before: model, after: proposal, text, anchor, turns });
+  if (which) return { type: "clarify", question: which.question, asked: which.asked };
   let validation = validateModel(proposal);
   for (let i = 0; i < MAX_MODEL_RETRIES && validation.errors?.length; i++) {
     const detail = validation.errors.map(e => `[${e.code}] ${e.message}`).join("\n");
