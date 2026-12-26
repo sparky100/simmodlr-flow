@@ -10,6 +10,7 @@ import { WelcomeDialog } from "./WelcomeDialog.jsx";
 import { AiAppConnectModal } from "./AiAppConnectModal.jsx";
 import { buildLLMSchemaPromptPack } from "../llm/bundleExport.js";
 import { downloadTextFile, relativeTime, fullDate } from "./shared/utils.js";
+import { useViewport } from "./shared/hooks.js";
 
 // --- filter/sort helpers ---
 
@@ -548,6 +549,7 @@ export function ModelLibrary({
   onWelcomeShown,
 }) {
   const { C, FONT } = useTheme();
+  const { isMobile } = useViewport();
   const setTab = onTabChange;
   const [showNew, setShowNew] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
@@ -586,32 +588,33 @@ export function ModelLibrary({
   };
 
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: "28px 24px" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24 }}>
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: isMobile ? "16px 12px" : "28px 24px" }}>
+      <div style={{ display: "flex", alignItems: isMobile ? "stretch" : "center", flexDirection: isMobile ? "column" : "row", justifyContent: "space-between", gap: isMobile ? 12 : 0, marginBottom: isMobile ? 16 : 24 }}>
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, marginBottom: 4 }}>Model Library</h1>
           <p style={{ fontSize: 12, color: C.muted }}>Build and share discrete-event simulation models.</p>
         </div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: isMobile ? 8 : 10, alignItems: "center", flexWrap: "wrap" }}>
+          {isMobile && <Btn variant="primary" full style={{ flex: "1 1 100%" }} onClick={() => { pendingTemplateDraftRef.current = null; setShowNew(true); }}>+ New Model</Btn>}
           <Btn variant="ghost" onClick={() => { window.location.hash = "#/published"; }} title="Browse models their authors have published — no account needed">
             Explore published
           </Btn>
           <Btn variant="ghost" onClick={() => downloadTextFile(buildLLMSchemaPromptPack(), "flow-ai-prompt-pack.md", "text/markdown")}>↓ AI Prompt Pack</Btn>
           <Btn variant="ghost" onClick={() => setShowAiConnect(true)} title="Let your desktop AI app build, check and run Flow models">Connect AI app</Btn>
-          <Btn variant="primary" onClick={() => { pendingTemplateDraftRef.current = null; setShowNew(true); }}>+ New Model</Btn>
+          {!isMobile && <Btn variant="primary" onClick={() => { pendingTemplateDraftRef.current = null; setShowNew(true); }}>+ New Model</Btn>}
         </div>
       </div>
 
-      <div role="tablist" aria-label="Model library sections" style={{ display: "flex", borderBottom: `1px solid ${C.border}`, marginBottom: 24 }}>
+      <div role="tablist" aria-label="Model library sections" style={{ display: "flex", borderBottom: `1px solid ${C.border}`, marginBottom: isMobile ? 16 : 24, overflowX: "auto" }}>
         {[
           { id: "my",        label: `My Models (${myModels.length})` },
           { id: "templates", label: `Templates (${TEMPLATES.length})` },
           { id: "public",    label: `Public Library (${pubModels.length})` },
           { id: "community", label: `Community (${communityModels.length})` },
         ].map(t => (
-          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+          <button key={t.id} type="button" data-tap="" role="tab" aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            style={{ background: "none", border: "none", borderBottom: tab === t.id ? `2px solid ${C.accent}` : "2px solid transparent", color: tab === t.id ? C.accent : C.muted, fontFamily: FONT, fontSize: 12, padding: "10px 18px", cursor: "pointer", fontWeight: tab === t.id ? 700 : 400 }}>
+            style={{ background: "none", border: "none", borderBottom: tab === t.id ? `2px solid ${C.accent}` : "2px solid transparent", color: tab === t.id ? C.accent : C.muted, fontFamily: FONT, fontSize: 12, padding: isMobile ? "10px 14px" : "10px 18px", cursor: "pointer", fontWeight: tab === t.id ? 700 : 400, whiteSpace: "nowrap", flexShrink: 0 }}>
             {t.label}
           </button>
         ))}
@@ -631,7 +634,7 @@ export function ModelLibrary({
               <button type="button" onClick={() => setShowPatternsGuide(true)} style={{ padding: "5px 12px", borderRadius: 4, border: `1px solid ${C.border}`, background: "transparent", color: C.muted, fontFamily: FONT, fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" }} onMouseEnter={e => e.currentTarget.style.color = C.accent} onMouseLeave={e => e.currentTarget.style.color = C.muted}>Patterns Guide</button>
               <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                 {allDomains.map(d => (
-                  <button key={d} type="button" onClick={() => setTmplDomain(d)} style={{ padding: "4px 10px", borderRadius: 12, border: `1px solid ${tmplDomain === d ? (DOMAIN_COLORS[d] || C.accent) : C.border}`, background: tmplDomain === d ? (DOMAIN_COLORS[d] || C.accent) + "22" : "transparent", color: tmplDomain === d ? (DOMAIN_COLORS[d] || C.accent) : C.muted, fontFamily: FONT, fontSize: 11, cursor: "pointer", fontWeight: tmplDomain === d ? 700 : 400 }}>{d}</button>
+                  <button key={d} type="button" data-tap="" onClick={() => setTmplDomain(d)} style={{ padding: "4px 10px", borderRadius: 12, border: `1px solid ${tmplDomain === d ? (DOMAIN_COLORS[d] || C.accent) : C.border}`, background: tmplDomain === d ? (DOMAIN_COLORS[d] || C.accent) + "22" : "transparent", color: tmplDomain === d ? (DOMAIN_COLORS[d] || C.accent) : C.muted, fontFamily: FONT, fontSize: 11, cursor: "pointer", fontWeight: tmplDomain === d ? 700 : 400 }}>{d}</button>
                 ))}
               </div>
             </div>

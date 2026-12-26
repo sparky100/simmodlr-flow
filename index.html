@@ -8,6 +8,10 @@
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
       *:focus-visible { outline: 2px solid #06b6d4; outline-offset: 2px; border-radius: 3px; }
+      /* Phone: anything marked data-tap is at least 44px tall, so a thumb can hit it. */
+      @media (max-width: 719px) {
+        [data-tap] { min-height: 44px; }
+      }
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after {
           animation-duration: 0.01ms !important;

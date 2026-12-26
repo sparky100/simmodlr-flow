@@ -1480,6 +1480,7 @@ export function BottomPanel({ log, snap, model, hasResults = false, selectedNode
           {TABS.map(tab => (
             <button
               key={tab.id}
+              data-tap=""
               role="tab"
               aria-selected={activeTab === tab.id}
               aria-disabled={tab.disabled}

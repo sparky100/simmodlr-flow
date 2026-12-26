@@ -129,7 +129,7 @@ const Btn=({children,onClick,variant="ghost",small,disabled,full,style={},ariaLa
     success:{bg:alpha(C.green,0.09), fg:C.green,  br:alpha(C.green,0.27)},
     amber:  {bg:alpha(C.amber,0.09), fg:C.amber,  br:alpha(C.amber,0.27)},
   }[variant]||{bg:C.surfaceHover,fg:C.text,br:C.border};
-  return <button type={type} onClick={onClick} disabled={disabled} aria-label={ariaLabel} title={title}
+  return <button type={type} data-tap="" onClick={onClick} disabled={disabled} aria-label={ariaLabel} title={title}
     style={{background:v.bg,color:v.fg,border:`1px solid ${v.br}`,borderRadius:RADIUS.md,
       padding:small?`${SPACE.xs}px ${SPACE.sm+2}px`:`${SPACE.sm-1}px ${SPACE.md+2}px`,
       fontSize:small?11:12,fontWeight:600,fontFamily:FONT,cursor:disabled?"not-allowed":"pointer",
