@@ -72,13 +72,18 @@ function uniqueName(base, existingNames) {
 }
 
 function addPriorityAttribute(model, customer) {
+  // Same mix as the Priority queue section: 20% urgent (1), 80% routine (2); lower is served first.
   const entityTypes = (model.entityTypes || []).map(type => {
     if (type.name !== customer || (type.attrDefs || []).some(attr => attr.name === "priority")) return type;
     return {
       ...type,
       attrDefs: [
         ...(type.attrDefs || []),
-        { id: makeId("priority", new Set((type.attrDefs || []).map(attr => attr.id || attr.name))), name: "priority", valueType: "number", defaultValue: 3, mutable: true },
+        {
+          id: makeId("priority", new Set((type.attrDefs || []).map(attr => attr.id || attr.name))),
+          name: "priority", valueType: "number", defaultValue: 2, mutable: true,
+          dist: "Categorical", distParams: { options: [{ value: 1, weight: 20 }, { value: 2, weight: 80 }] },
+        },
       ],
     };
   });
@@ -106,117 +111,157 @@ function serverNameFromActivity(model, anchorNode) {
   return String(event?.effect || "").match(/ASSIGN\([^,)]+,\s*([^,)]+)(?:\s*,.*)?\)/i)?.[1]?.trim() || "";
 }
 
-function applyQueuePattern(model, patternId, anchorNode, customer) {
-  const queue = queueForAnchor(model, anchorNode);
-  if (!queue?.name) return null;
+// ── Add pattern with a selection ─────────────────────────────────────────────────────────
+// One rule for every pattern: it changes the selected things it fits, settings only, with
+// the same numbers as its own section. If nothing selected fits, it adds its own copy below
+// the diagram and the message says so. Each applier returns { model, note } (note says what
+// changed), { unchanged: note } when the thing already has it, or null when the node does
+// not fit.
+const PATTERN_FITS = Object.freeze({
+  "finite-capacity": { types: [VISUAL_NODE_TYPES.QUEUE], words: "a queue" },
+  "priority-queue": { types: [VISUAL_NODE_TYPES.QUEUE], words: "a queue" },
+  "batching": { types: [VISUAL_NODE_TYPES.QUEUE], words: "a queue" },
+  "reneging": { types: [VISUAL_NODE_TYPES.QUEUE], words: "a queue" },
+  "server-failure": { types: [VISUAL_NODE_TYPES.ACTIVITY], words: "a service" },
+  "cost-tracking": { types: [VISUAL_NODE_TYPES.ACTIVITY, VISUAL_NODE_TYPES.SINK], words: "a service or an exit" },
+});
 
+/** What each pattern changes, for hints in the Add pattern list: "" when it never uses a selection. */
+export function patternSelectionHint(patternId) {
+  const fit = PATTERN_FITS[patternId];
+  return fit ? `Select ${fit.words} to change it, or it adds its own copy` : "";
+}
+
+function itemsWaitingName(model, queueName) {
+  const camel = String(queueName).replace(/[^A-Za-z0-9]+(.)?/g, (_, c) => (c ? c.toUpperCase() : ""));
+  const stem = `${/^[A-Za-z]/.test(camel) ? camel.charAt(0).toLowerCase() + camel.slice(1) : `q${camel}`}Waiting`;
+  const used = new Set((model.stateVariables || []).map(v => v.name));
+  let name = stem;
+  for (let i = 2; used.has(name); i += 1) name = `${stem}${i}`;
+  return name;
+}
+
+function arrivesInto(effect, queueName) {
+  const esc = queueName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(ARRIVE\\([^,)]+,\\s*${esc}\\s*\\))|(RELEASE\\([^,)]+,\\s*${esc}\\s*\\))`, "i").test(effectParts(effect).join(";"));
+}
+
+function applyToQueue(model, patternId, queue) {
+  const label = queue.name;
   if (patternId === "finite-capacity") {
+    if (queue.capacity) return { unchanged: `${label} already holds ${queue.capacity} waiting.` };
     return {
-      model: {
-        ...model,
-        queues: (model.queues || []).map(item => item.id === queue.id ? { ...item, capacity: item.capacity || "20" } : item),
-      },
-      appliedToSelection: true,
+      model: { ...model, queues: model.queues.map(q => q.id === queue.id ? { ...q, capacity: "5" } : q) },
+      note: `${label} now holds 5 waiting; arrivals who find it full leave.`,
     };
   }
-
   if (patternId === "priority-queue") {
-    const withPriority = addPriorityAttribute(model, queue.customerType || customer);
+    const customer = queue.customerType || firstCustomerType(model);
+    const hasAttr = (model.entityTypes || []).some(t => t.name === customer && (t.attrDefs || []).some(a => a.name === "priority"));
+    if (queue.discipline === "PRIORITY" && hasAttr) return { unchanged: `${label} already serves by priority.` };
+    const withPriority = addPriorityAttribute(model, customer);
     return {
-      model: {
-        ...withPriority,
-        queues: (withPriority.queues || []).map(item => item.id === queue.id ? { ...item, discipline: "PRIORITY" } : item),
-      },
-      appliedToSelection: true,
+      model: { ...withPriority, queues: withPriority.queues.map(q => q.id === queue.id ? { ...q, discipline: "PRIORITY" } : q) },
+      note: `${label} now serves by priority (lower number first). ${customer} gets a priority: 20% urgent (1), 80% routine (2).`,
     };
   }
-
-  if (patternId === "batching") {
-    const allIds = new Set([...(model.cEvents || []), ...(model.bEvents || []), ...(model.queues || []), ...(model.entityTypes || [])].map(item => item.id || item.name));
-    return {
-      model: {
-        ...model,
-        cEvents: [
-          ...(model.cEvents || []),
-          {
-            id: makeId("form-batch", allIds),
-            name: `Form ${queue.name} Batch`,
-            priority: 1,
-            condition: `queue(${queue.name}).length >= 5`,
-            effect: `BATCH(${queue.name}, 5)`,
-            cSchedules: [],
-          },
-        ],
-      },
-      appliedToSelection: true,
-    };
-  }
-
   if (patternId === "reneging") {
-    // Queue-level patience (ADR-017) is the recommended abandonment setup: the
-    // engine schedules the give-up itself, and it shows on the queue (badge,
-    // detail line, Define > Queues). Keep any patience already configured.
+    if (queue.renegeDist) return { unchanged: `${label} already has a patience time.` };
     return {
-      model: {
-        ...model,
-        queues: (model.queues || []).map(item => item.id === queue.id && !item.renegeDist
-          ? { ...item, renegeDist: "Fixed", renegeDistParams: { value: "10" } }
-          : item),
-      },
-      appliedToSelection: true,
+      model: { ...model, queues: model.queues.map(q => q.id === queue.id ? { ...q, renegeDist: "Exponential", renegeDistParams: { mean: "4" } } : q) },
+      note: `${label} now loses customers who wait too long (patience about 4 minutes on average).`,
     };
   }
-
+  if (patternId === "batching") {
+    const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if ((model.cEvents || []).some(c => new RegExp(`BATCH\\(\\s*${esc}\\s*,`, "i").test(effectParts(c.effect).join(";")))) {
+      return { unchanged: `${label} already forms batches.` };
+    }
+    // The counter below only sees ARRIVE and RELEASE. Anything else that puts customers into this queue
+    // would wait for a batch that never forms, so in that case leave the queue alone and say why.
+    const otherRoute = (model.bEvents || []).some(e => (e.probabilisticRouting || []).some(r => r.queueName === label))
+      || (model.queues || []).some(q => q.id !== queue.id && q.overflowDestination === label)
+      || [...(model.bEvents || []), ...(model.cEvents || [])].some(e =>
+        new RegExp(`(SPLIT|JOIN|MATCH|TRANSPORT|COSEIZE)\\([^)]*${esc}`, "i").test(effectParts(e.effect).join(";")));
+    if (otherRoute) {
+      return { unchanged: `${label} was not changed: customers also reach it by a route that batching can't count yet (random routing, overflow, split or join), so they would wait for a batch that never forms. Add batching by hand, or use the pattern on a queue fed only by arrivals.` };
+    }
+    // A counter of items not yet in a batch, so the service takes whole batches only.
+    const counter = itemsWaitingName(model, label);
+    const allIds = new Set([...(model.cEvents || []), ...(model.bEvents || []), ...(model.queues || []), ...(model.entityTypes || []), ...(model.stateVariables || [])].map(item => item.id || item.name));
+    const bEvents = (model.bEvents || []).map(e => arrivesInto(e.effect, label) ? { ...e, effect: withEffectPart(e.effect, `SET(${counter}, ${counter} + 1)`) } : e);
+    const assign = new RegExp(`ASSIGN\\(\\s*${esc}\\s*,`, "i");
+    const cEvents = (model.cEvents || []).map(c => assign.test(effectParts(c.effect).join(";"))
+      ? { ...c, condition: `${c.condition || `queue(${label}).length > 0`} AND queue(${label}).length > ${counter}` } : c);
+    const stateVariables = [...(model.stateVariables || []), { id: makeId("batch-count", allIds), name: counter, initialValue: "0" }];
+    allIds.add(stateVariables[stateVariables.length - 1].id);
+    return {
+      model: {
+        ...model, stateVariables, bEvents,
+        cEvents: [{
+          id: makeId("form-batch", allIds), name: `Form ${label} Batch`, priority: 1,
+          condition: `${counter} >= 5`, effect: [`BATCH(${label}, 5)`, `SET(${counter}, ${counter} - 5)`], cSchedules: [],
+        }, ...cEvents],
+      },
+      note: `${label} now waits for 5, then they are served together. To make that work I added a counter (${counter}), a "Form ${label} Batch" step, and changed the start condition of the service that serves ${label} so it takes whole batches only.`,
+    };
+  }
   return null;
 }
 
-function applyActivityPattern(model, patternId, anchorNode) {
-  if (patternId !== "server-failure" && patternId !== "cost-tracking") return null;
-
+function applyToActivity(model, patternId, node) {
+  const activity = (model.cEvents || []).find(event => event.id === node.refId);
+  if (!activity) return null;
   if (patternId === "server-failure") {
-    const serverName = serverNameFromActivity(model, anchorNode);
-    if (!serverName) return null;
+    const serverName = serverNameFromActivity(model, node);
+    const server = (model.entityTypes || []).find(type => type.name === serverName);
+    if (!server) return null;
+    if (server.mtbfDist) return { unchanged: `${serverName} already breaks down.` };
+    const others = (model.cEvents || []).filter(c => c.id !== activity.id && new RegExp(`ASSIGN\\([^,]+,\\s*${serverName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[,)]`, "i").test(effectParts(c.effect).join(";"))).map(c => c.name);
     return {
       model: {
         ...model,
-        entityTypes: (model.entityTypes || []).map(type => type.name !== serverName ? type : {
-          ...type,
-          mtbfDist: type.mtbfDist || "Exponential",
-          mtbfDistParams: type.mtbfDistParams || { mean: "120" },
-          mttrDist: type.mttrDist || "Exponential",
-          mttrDistParams: type.mttrDistParams || { mean: "20" },
-          failureScope: type.failureScope || "unit",
+        entityTypes: model.entityTypes.map(type => type.name !== serverName ? type : {
+          ...type, mtbfDist: "Exponential", mtbfDistParams: { mean: "120" },
+          mttrDist: "Exponential", mttrDistParams: { mean: "20" }, failureScope: type.failureScope || "unit",
         }),
       },
-      appliedToSelection: true,
+      note: `${serverName} now breaks down (about every 120 minutes, repair about 20).${others.length ? ` It also serves ${others.join(", ")}, so they are affected too.` : ""}`,
     };
   }
-
-  if (patternId === "cost-tracking" && anchorNode?.type === VISUAL_NODE_TYPES.ACTIVITY && anchorNode.refId) {
-    const activity = (model.cEvents || []).find(event => event.id === anchorNode.refId);
-    const scheduledIds = new Set((activity?.cSchedules || []).map(schedule => schedule.eventId).filter(Boolean));
-    if (!scheduledIds.size) return null;
+  if (patternId === "cost-tracking") {
+    const ids = new Set((activity.cSchedules || []).map(schedule => schedule.eventId).filter(Boolean));
+    if (!ids.size) return null;
+    const targets = (model.bEvents || []).filter(event => ids.has(event.id));
+    if (targets.every(event => effectParts(event.effect).some(part => /^COST\(/i.test(String(part).trim())))) return { unchanged: `${activity.name} already adds a cost.` };
     return {
-      model: {
-        ...model,
-        bEvents: (model.bEvents || []).map(event => scheduledIds.has(event.id) ? { ...event, effect: withEffectPart(event.effect, "COST(5)") } : event),
-      },
-      appliedToSelection: true,
+      model: { ...model, bEvents: model.bEvents.map(event => ids.has(event.id) && !effectParts(event.effect).some(part => /^COST\(/i.test(String(part).trim())) ? { ...event, effect: withEffectPart(event.effect, "COST(5)") } : event) },
+      note: `${activity.name} now adds a cost of 5 each time it finishes.`,
     };
   }
-
   return null;
 }
 
-function applySinkPattern(model, patternId, anchorNode) {
-  if (patternId !== "cost-tracking" || anchorNode?.type !== VISUAL_NODE_TYPES.SINK || !anchorNode.refId) return null;
+function applyToSink(model, patternId, node) {
+  if (patternId !== "cost-tracking" || !node.refId) return null;
+  const event = (model.bEvents || []).find(item => item.id === node.refId);
+  if (!event) return null;
+  if (effectParts(event.effect).some(part => /^COST\(/i.test(String(part).trim()))) return { unchanged: `${node.label} already adds a cost.` };
+  const feeders = (model.cEvents || []).filter(c => (c.cSchedules || []).some(s => s.eventId === event.id)).map(c => c.name);
   return {
-    model: {
-      ...model,
-      bEvents: (model.bEvents || []).map(event => event.id === anchorNode.refId ? { ...event, effect: withEffectPart(event.effect, "COST(5)") } : event),
-    },
-    appliedToSelection: true,
+    model: { ...model, bEvents: model.bEvents.map(item => item.id === event.id ? { ...item, effect: withEffectPart(item.effect, "COST(5)") } : item) },
+    note: `${node.label} now adds a cost of 5 for everything that ends there${feeders.length > 1 ? ` (${feeders.join(", ")})` : ""}.`,
   };
+}
+
+function applyToNode(model, patternId, node) {
+  if (node.type === VISUAL_NODE_TYPES.QUEUE) {
+    const queue = queueForAnchor(model, node);
+    return queue?.name ? applyToQueue(model, patternId, queue) : null;
+  }
+  if (node.type === VISUAL_NODE_TYPES.ACTIVITY) return applyToActivity(model, patternId, node);
+  if (node.type === VISUAL_NODE_TYPES.SINK) return applyToSink(model, patternId, node);
+  return null;
 }
 
 function updateByRef(items, refId, updater) {
@@ -668,18 +713,35 @@ export function placeProposedModel(before, after) {
 }
 
 export function addVisualPattern(model, patternId, options = {}) {
-  const anchorNode = options.anchorNode || null;
-  // With a queue, activity or sink selected, some patterns change that one thing in place.
-  const selectionPatch = applyQueuePattern(model || {}, patternId, anchorNode, firstCustomerType(model || {}))
-    || applyActivityPattern(model || {}, patternId, anchorNode)
-    || applySinkPattern(model || {}, patternId, anchorNode);
-  if (selectionPatch) {
+  const start = model || {};
+  const selected = options.anchorNodes || (options.anchorNode ? [options.anchorNode] : []);
+  const label = VISUAL_PATTERNS.find(item => item.id === patternId)?.label || "Pattern";
+  const fit = PATTERN_FITS[patternId];
+  let current = start;
+  const notes = [];
+  let fitted = 0;
+  if (fit) {
+    for (const node of selected.filter(item => item && fit.types.includes(item.type))) {
+      const done = applyToNode(current, patternId, node);
+      if (!done) continue;
+      fitted += 1;
+      if (done.model) current = done.model;
+      notes.push(done.note || done.unchanged);
+    }
+  }
+  if (fitted) {
     return {
-      model: placeNewNodesBelow(withFrozenLayout(model || {}), selectionPatch.model),
+      model: current === start ? start : placeNewNodesBelow(withFrozenLayout(start), current),
       appliedToSelection: true,
+      message: `${label}: ${notes.join(" ")}`,
     };
   }
-  return addPatternSection(model || {}, patternId) || { model: model || {}, appliedToSelection: false };
+  const result = addPatternSection(start, patternId) || { model: start, appliedToSelection: false };
+  if (!result.sectionName) return result;
+  const why = !selected.length ? "" : fit
+    ? ` ${label} changes ${fit.words}, and your selection has none, so this is a separate copy. Select ${fit.words} to change it instead.`
+    : ` ${label} always adds its own copy, so your selection was not used.`;
+  return { ...result, message: `${label} added below as its own section "${result.sectionName}".${why}` };
 }
 
 // Macros that hold an entity in a new "busy" stage and need a later event to

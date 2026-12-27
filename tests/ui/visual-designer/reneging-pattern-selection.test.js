@@ -14,7 +14,8 @@ describe("Add pattern: reneging on a selected queue", () => {
     expect(r.appliedToSelection).toBe(true);
     const q = r.model.queues.find(x => x.id === queue.id);
     expect(hasReneging(q)).toBe(true);
-    expect(q.renegeDistParams.value).toBe("10");
+    expect(q.renegeDist).toBe("Exponential");
+    expect(q.renegeDistParams.mean).toBe("4");   // same patience as the pattern's own copy
     expect(r.model.bEvents.length).toBe(base.bEvents.length);
     expect(r.model.bEvents.some(e => e.effect === "RENEGE(ctx)")).toBe(false);
   });

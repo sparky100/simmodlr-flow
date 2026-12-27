@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Tag, Btn, SH, InfoBox, Empty, CommitInput } from "../shared/components.jsx";
 import { deriveGraphFromModel, searchGraphNodes, VISUAL_NODE_TYPES, isActivityRouteEdge, NODE_WIDTH, ALIGN_GAP } from "./graph.js";
 import { buildModelDefinitionHtml } from "../../reports/reportGenerator.js";
-import { validateVisualGraph, addVisualNode, addVisualPattern, deleteVisualNode, deleteVisualNodes, duplicateVisualNodes, connectVisualNodes, updateVisualNode, deleteVisualEdge, findNodeDependents, updateGraphLayout, tidySectionsModel, validateVisualConnection, alignNodes, distributeNodes, VISUAL_PATTERNS, ADVANCED_EFFECT_BLOCK_MESSAGE } from "./graph-operations.js";
+import { validateVisualGraph, addVisualNode, addVisualPattern, deleteVisualNode, deleteVisualNodes, duplicateVisualNodes, connectVisualNodes, updateVisualNode, deleteVisualEdge, findNodeDependents, updateGraphLayout, tidySectionsModel, validateVisualConnection, alignNodes, distributeNodes, VISUAL_PATTERNS, patternSelectionHint, ADVANCED_EFFECT_BLOCK_MESSAGE } from "./graph-operations.js";
 import { classifyActivityEffect } from "../../model/macroParser.js";
 import { FlowDiagramReactFlow } from "./FlowDiagramReactFlow.jsx";
 import { VisualNodeInspector } from "./VisualNodeInspector.jsx";
@@ -711,15 +711,13 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
     if (!canEdit || !selectedPatternId) return;
     if (selectedPatternId === SMART_PATTERN_ID) { setSmartOpen(true); return; }
     const pattern = VISUAL_PATTERNS.find(item => item.id === selectedPatternId);
-    const selectedNode = inspectorNodeId ? graph.nodes.find(node => node.id === inspectorNodeId) : null;
-    const result = addVisualPattern(model, selectedPatternId, { anchorNode: selectedNode });
+    const picked = new Set(selectedNodeIds);
+    const result = addVisualPattern(model, selectedPatternId, { anchorNodes: graph.nodes.filter(node => picked.has(node.id)) });
     applyModel(result.model);
     clearSelection();
     setMessage({
       state: "success",
-      text: result.appliedToSelection
-        ? `${pattern?.label || "Pattern"} applied to selected flow. Review names and timing before running.`
-        : `${pattern?.label || "Pattern"} added. Review names and timing before running.`,
+      text: `${result.message || `${pattern?.label || "Pattern"} added.`} Review names and timing before running.`,
     });
   };
   const moveNodes = (nodes) => {
@@ -999,9 +997,7 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
                 <div style={{ color: C.muted, fontFamily: FONT, fontSize: 9, lineHeight: 1.4 }}>
                   {selectedPatternId === SMART_PATTERN_ID
                     ? "Say what you want in your own words. You see what would change, and a trial run, before anything is applied."
-                    : selectedNodeIds.length > 0
-                      ? "Selection-aware: compatible patterns update the selected node or flow."
-                      : VISUAL_PATTERNS.find(pattern => pattern.id === selectedPatternId)?.hint}
+                    : [VISUAL_PATTERNS.find(pattern => pattern.id === selectedPatternId)?.hint, patternSelectionHint(selectedPatternId)].filter(Boolean).join(". ")}
                 </div>
                 <Btn small variant="ghost" disabled={!canEdit || !selectedPatternId} onClick={addPattern}>
                   {selectedPatternId === SMART_PATTERN_ID ? "Open Smart pattern" : "Add pattern"}
