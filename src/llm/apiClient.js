@@ -19,6 +19,18 @@ function parseJsonSafely(text) {
   }
 }
 
+// The proxy refuses an AI request that the access policy doesn't allow (no free
+// trial left, own key needed, AI switched off) with 402 or 403 and a plain
+// sentence. Show that sentence as is; other failures keep the technical form.
+export function proxyFailureMessage(status, detail = "") {
+  if (status === 402 || status === 403) {
+    const plain = parseJsonSafely(detail)?.message;
+    if (typeof plain === "string" && plain.trim()) return plain.trim();
+    if (detail && !/^\s*[{[]/.test(detail)) return detail;
+  }
+  return `LLM proxy returned ${status}${detail ? `: ${detail}` : ""}`;
+}
+
 function providerErrorFromPayload(payload) {
   if (!payload || typeof payload !== "object") return null;
   if (payload.type === "error" || payload.type === "response.failed" || payload.response?.status === "failed") {
@@ -311,7 +323,7 @@ export async function streamNarrative(prompt, {
     if (!response.ok) {
       let detail = "";
       try { detail = await response.text(); } catch { /* best-effort error-message enrichment */ }
-      throw new Error(`LLM proxy returned ${response.status}${detail ? `: ${detail}` : ""}`);
+      throw new Error(proxyFailureMessage(response.status, detail));
     }
 
     const result = await readResponseText(response, { onToken });
@@ -439,7 +451,7 @@ export async function streamModelBuilder(systemPrompt, messages = [], { onToken,
       if (!response.ok) {
         let detail = "";
         try { detail = await response.text(); } catch { /* best-effort error-message enrichment */ }
-        const err = new Error(`LLM proxy returned ${response.status}${detail ? `: ${detail}` : ""}`);
+        const err = new Error(proxyFailureMessage(response.status, detail));
         err.rawResponse = detail;
         throw err;
       }
@@ -522,7 +534,7 @@ export async function callModelBuilder(systemPrompt, messages = [], onComplete, 
     if (!response.ok) {
       let detail = "";
       try { detail = await response.text(); } catch { /* best-effort error-message enrichment */ }
-      throw new Error(`LLM proxy returned ${response.status}${detail ? `: ${detail}` : ""}`);
+      throw new Error(proxyFailureMessage(response.status, detail));
     }
 
     const payload = await response.json();
@@ -568,7 +580,7 @@ export async function callLLMOnce(prompt, { signal, timeoutMs = NARRATIVE_TIMEOU
     if (!response.ok) {
       let detail = "";
       try { const err = await response.json(); detail = err?.error?.message || err?.message || ""; } catch { /* best-effort error-message enrichment */ }
-      throw new Error(`LLM proxy returned ${response.status}${detail ? `: ${detail}` : ""}`);
+      throw new Error(proxyFailureMessage(response.status, detail));
     }
     const payload = await response.json();
     if (payload && typeof payload === "object") {

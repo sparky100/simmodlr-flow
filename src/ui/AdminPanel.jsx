@@ -15,6 +15,7 @@ import { getAccessToken } from "../db/auth.js";
 import { NumberInput } from "./shared/NumberInput.jsx";
 import { LLM_FEATURES } from "../llm/contracts.js";
 import { AiUsagePanel } from "./AiUsagePanel.jsx";
+import { AiPolicyPanel } from "./AiPolicyPanel.jsx";
 
 const LLM_PROVIDERS = [
   { value: "anthropic",    label: "Anthropic" },
@@ -881,6 +882,7 @@ function AdminPanel({ userId, isAdmin, onClose }) {
                 ))}
               </div>
 
+              <AiPolicyPanel userId={userId} users={users} />
               <AiUsagePanel users={users} />
 
               {/* Section 2: Usage table */}

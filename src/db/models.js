@@ -1829,3 +1829,34 @@ export async function fetchLlmUsageReport(days = 30) {
   if (error) throw error;
   return /** @type {Record<string, any>[]} */ (data || []);
 }
+
+// ── AI access policy (admin) ───────────────────────────────────────────────
+// Global setting: platform_config 'ai_policy'. Per-person overrides: user_ai_overrides.
+
+export async function fetchAiOverrides() {
+  const { data, error } = await supabase.from("user_ai_overrides").select("user_id,mode,extra_requests,extra_days");
+  if (error) throw error;
+  return /** @type {Record<string, any>[]} */ (data || []).map(r => ({
+    userId: r.user_id, mode: r.mode, extraRequests: r.extra_requests, extraDays: r.extra_days,
+  }));
+}
+
+/**
+ * Set one person's AI access. mode null = follow the default; with no extras
+ * either, the row is removed.
+ * @param {string} userId
+ * @param {{ mode: string|null, extraRequests: number, extraDays: number }} o
+ * @param {string} adminId
+ */
+export async function saveAiOverride(userId, o, adminId) {
+  if (!o.mode && !o.extraRequests && !o.extraDays) {
+    const { error } = await supabase.from("user_ai_overrides").delete().eq("user_id", userId);
+    if (error) throw error;
+    return;
+  }
+  const { error } = await supabase.from("user_ai_overrides").upsert({
+    user_id: userId, mode: o.mode || null, extra_requests: o.extraRequests || 0, extra_days: o.extraDays || 0,
+    updated_at: new Date().toISOString(), updated_by: adminId,
+  }, { onConflict: "user_id" });
+  if (error) throw error;
+}
