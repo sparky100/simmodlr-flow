@@ -985,7 +985,7 @@ Deno.serve(async request => {
     if (!usage) return;
     const work = recordUsage(buildUsageRow({
       userId: user.id, body, kind: proxyRequest.kind, feature: proxyRequest.feature, model: requestConfig.model,
-      maxTokens: proxyRequest.maxTokens, streamed, usage,
+      maxTokens: proxyRequest.maxTokens, streamed, usage, ownKey: !!ownKey,
     }));
     (globalThis as any).EdgeRuntime?.waitUntil?.(work);
   };
