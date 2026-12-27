@@ -1,6 +1,7 @@
 import { EntityIcon, ENTITY_ICON_KEYS, ENTITY_ICON_LABELS, resolveEntityIconKey } from "../shared/entityIcons.jsx";
 import { useState, useEffect, useRef } from "react";
 import { normTypeName } from "../shared/tokens.js";
+import { findNameClash, clashMessage } from "../../model/entityTypeNames.js";
 import { Tag, Btn, CommitInput, SH, InfoBox, Empty, DistPicker, SectionPanel } from "../shared/components.jsx";
 import { SectionFilterTabs, filterBySection } from "./helpers.jsx";
 import { AttrEditor } from "./AttrEditor.jsx";
@@ -61,6 +62,7 @@ const EntityTypeEditor=({types,sections=[],stateVariables=[],queues=[],epoch=nul
   const { C, FONT } = useTheme();
   const { confirm, confirmDialog } = useConfirm();
   const [filterText,setFilterText]=useState("");
+  const [nameError,setNameError]=useState(null);   // { id, message, n } — a typed name that clashed and was not kept
   const [expandedIds,setExpandedIds]=useState(new Set());
   const [activeSectionIds,setActiveSectionIds]=useState([]);
   const cardRefs=useRef({});
@@ -106,6 +108,9 @@ const EntityTypeEditor=({types,sections=[],stateVariables=[],queues=[],epoch=nul
   const commitName=(i,v)=>{
     const nextName = normTypeName(v);
     if ((types[i]?.name || "") === nextName) return;
+    const clash=findNameClash(types,nextName,types[i]?.id);
+    if(clash){ setNameError({id:types[i]?.id,message:clashMessage(nextName),n:(nameError?.n||0)+1}); return; }
+    setNameError(null);
     const n=[...types];
     n[i]={...n[i],name:nextName};
     onChange(n);
@@ -259,8 +264,9 @@ const EntityTypeEditor=({types,sections=[],stateVariables=[],queues=[],epoch=nul
                 style={{background:"none",border:"none",cursor:"pointer",padding:"2px 3px",color:isExpanded?(et.role==="server"?C.server:C.cEvent):C.muted,fontFamily:FONT,fontSize:11,lineHeight:1,flexShrink:0}}
                 aria-label={isExpanded?"Collapse":"Expand"}>{isExpanded?"▾":"▸"}</button>
               <Tag label={et.role||"customer"} color={et.role==="server"?C.server:C.cEvent}/>
-              <CommitInput value={et.name} onCommit={value=>commitName(i,value)} placeholder="TypeName"
+              <CommitInput key={nameError?.id===et.id?`err${nameError.n}`:"ok"} value={et.name} onCommit={value=>commitName(i,value)} placeholder="TypeName"
                 style={{width:130,background:"transparent",border:`1px solid ${C.border}`,borderRadius:4,color:C.text,fontFamily:FONT,fontSize:12,padding:"5px 8px"}}/>
+              {nameError?.id===et.id&&<span role="alert" style={{fontSize:11,color:C.error||"#d33",fontFamily:FONT}}>{nameError.message}</span>}
               {!isExpanded&&(
                 <span style={{fontSize:10,color:C.muted,fontFamily:FONT,background:`${C.border}30`,borderRadius:3,padding:"2px 6px"}}>{roleSummary}{attrCount>0?` · ${attrCount} attr${attrCount!==1?"s":""}`:""}</span>
               )}
