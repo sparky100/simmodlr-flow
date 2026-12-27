@@ -11,6 +11,7 @@ import { unwrapProposedModel, sanitiseRawModel } from "../../editors/AiGenerated
 import { staffQuestion } from "./smartPatternFit.js";
 import { anchorSentence, whichOneQuestion } from "./smartPatternContext.js";
 import { validateModel } from "../../../engine/validation.js";
+import { applyChangesOnly, CHANGES_ONLY_RULE } from "./smartPatternPatch.js";
 
 export const SMART_PATTERN_ID = "smart-pattern";
 const MAX_MODEL_RETRIES = 2;
@@ -24,7 +25,8 @@ export const SMART_RULES = [
   "If staff need weekly shifts and the model has no epoch, set one that starts on a Monday at 00:00.",
   "You always have the model you need: it is sent with this message, or the message says it is empty. Never ask me to paste, send or show the model, and never use technical words such as JSON, C-events, B-events or schema when you talk to me; speak in plain words about customers, staff, queues and services.",
   "If I name staff needed at a service and the service is run today by something with a different name, do not just create all the named staff: the existing one may be one of them. If I have answered that it is one of them, rename that one (keep its id, count, shifts and breakdowns) and add only the staff still missing; if I said it is someone else, keep it and add all the named staff, so the service needs them all together. If every named staff type already exists, use them and do not ask.",
-  "Ask at most one short question, and only when my request truly could mean two different things (for example which of several services I mean, or whether new staff replace the current ones or join them). If a number is missing, assume a sensible one instead and say so in the explanation. Otherwise do not ask me to confirm: respond with intent \"refine\" and the complete proposedModel.",
+  "Ask at most one short question, and only when my request truly could mean two different things (for example which of several services I mean, or whether new staff replace the current ones or join them). If a number is missing, assume a sensible one instead and say so in the explanation. Otherwise do not ask me to confirm and just make the change.",
+  CHANGES_ONLY_RULE,
 ].join(" ");
 
 const MODEL_PARTS = ["entityTypes", "stateVariables", "bEvents", "cEvents", "queues"];
@@ -39,7 +41,7 @@ export const EMPTY_MODEL_NOTE =
 
 const AFFIRMATIVE = /^\s*(yes|yeah|yep|yup|y|ok|okay|sure|fine|go ahead|go on|do it|please do|that'?s fine|sounds good|yes please)\W*$/i;
 export const ACCEPT_TEXT =
-  "Yes. Use the example or value you suggested. For any other number I haven't given, assume a sensible one and tell me what you assumed. Make the change now: respond with intent \"refine\" and the complete proposedModel, and do not ask another question.";
+  "Yes. Use the example or value you suggested. For any other number I haven't given, assume a sensible one and tell me what you assumed. Make the change now: respond with intent \"refine\" and only the new and changed items in proposedModel, and do not ask another question.";
 
 /** A bare "yes" after a question from the assistant means "use your example": spell that out for the AI. */
 export function expandReply(text, turns = []) {
@@ -94,7 +96,7 @@ export async function draftSmartChange({ model, turns = [], text, anchor = null,
   if (response.intent === "clarify" && ASKS_FOR_MODEL.test(asText(response.questions) || asText(response.explanation))) {
     messages = [...messages,
       { role: "assistant", content: JSON.stringify({ intent: "clarify", questions: response.questions || null }) },
-      { role: "user", content: "You already have the model above (or it is empty). Do not ask me for it. Make the change now and respond with intent \"refine\" and the complete proposedModel, or ask one plain question about what I want." }];
+      { role: "user", content: "You already have the model above (or it is empty). Do not ask me for it. Make the change now and respond with intent \"refine\" and only the new and changed items in proposedModel, or ask one plain question about what I want." }];
     try { response = (await client.call(system, messages)) || response; } catch { /* handled below */ }
   }
 
@@ -115,7 +117,7 @@ export async function draftSmartChange({ model, turns = [], text, anchor = null,
   for (let i = 0; i < MAX_MISSING_RETRIES && !response.proposedModel; i++) {
     messages = [...messages,
       { role: "assistant", content: JSON.stringify({ intent: response.intent, explanation: response.explanation || null }) },
-      { role: "user", content: "Your last reply had no proposedModel. Respond again with the full JSON envelope, intent \"refine\", and the complete proposedModel. Do not ask a question: where a number is missing, assume a sensible one and say so in the explanation." }];
+      { role: "user", content: "Your last reply had no proposedModel. Respond again with the full JSON envelope, intent \"refine\", changesOnly true, and the new and changed items in proposedModel. Do not ask a question: where a number is missing, assume a sensible one and say so in the explanation." }];
     try { response = (await client.call(system, messages)) || response; } catch { break; }
   }
   if (!response.proposedModel) {
@@ -125,7 +127,8 @@ export async function draftSmartChange({ model, turns = [], text, anchor = null,
     return { type: "error", message: "I couldn't turn that into a change. Try saying it another way." };
   }
 
-  let proposal = unwrapProposedModel(sanitiseRawModel(response.proposedModel));
+  const built = response.changesOnly ? applyChangesOnly(model, response) : response.proposedModel;
+  let proposal = unwrapProposedModel(sanitiseRawModel(built));
   // Before putting new staff in place of whoever runs the service now, ask who that is (once).
   const staffAsk = staffQuestion(model, proposal, turns);
   if (staffAsk) return { type: "clarify", question: staffAsk, asked: "staff" };
@@ -134,12 +137,12 @@ export async function draftSmartChange({ model, turns = [], text, anchor = null,
   let validation = validateModel(proposal);
   for (let i = 0; i < MAX_MODEL_RETRIES && validation.errors?.length; i++) {
     const detail = validation.errors.map(e => `[${e.code}] ${e.message}`).join("\n");
-    messages = [...messages, { role: "user", content: `Fix these model errors and return the complete corrected model:\n\n${detail}` }];
+    messages = [...messages, { role: "user", content: `Fix these model errors. Return only the items you change, each complete, with changesOnly true:\n\n${detail}` }];
     let next;
     try { next = await client.call(system, messages); } catch { break; }
     if (!next?.proposedModel) break;
     response = next;
-    proposal = unwrapProposedModel(sanitiseRawModel(next.proposedModel));
+    proposal = unwrapProposedModel(sanitiseRawModel(next.changesOnly ? applyChangesOnly(proposal, next) : next.proposedModel));
     validation = validateModel(proposal);
     messages = [...messages, { role: "assistant", content: JSON.stringify({ intent: next.intent, proposedModel: next.proposedModel }) }];
   }
