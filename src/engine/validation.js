@@ -94,7 +94,7 @@ export function validateModel(model) {
       err('V1', `Entity class at position ${i + 1} has an empty name.`, 'entities',
         { entityTypeIds: [et.id] });
     } else if (seen1.has(name)) {
-      err('V1', `Duplicate entity class name: '${name}'.`, 'entities',
+      err('V1', `Two entity types are called '${name}'. Rename one so runs and routes know which is meant.`, 'entities',
         { entityTypeIds: [et.id] });
     } else {
       seen1.add(name);
