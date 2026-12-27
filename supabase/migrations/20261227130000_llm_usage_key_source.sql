@@ -3,11 +3,18 @@
 --
 --   key_source  'platform' = ran on the platform's key (what the operator pays)
 --               'own'      = ran on the user's own saved key (their cost)
--- Rows written before this column existed all ran on the platform key.
+--               'unknown'  = not recorded: requests since saved keys went live
+--                            (llm-proxy version 27, 2026-12-27 12:15:30 UTC) and
+--                            before the proxy started recording this, which could
+--                            have run on either key.
+-- Rows before version 27 predate saved keys, so they all ran on the platform key.
 
 ALTER TABLE public.llm_usage
-  ADD COLUMN IF NOT EXISTS key_source text NOT NULL DEFAULT 'platform'
-  CHECK (key_source IN ('platform', 'own'));
+  ADD COLUMN IF NOT EXISTS key_source text NOT NULL DEFAULT 'unknown'
+  CHECK (key_source IN ('platform', 'own', 'unknown'));
+
+UPDATE public.llm_usage SET key_source = 'platform'
+ WHERE key_source = 'unknown' AND created_at < timestamptz '2026-12-27 12:15:30+00';
 
 -- One row per app, feature, model, key source and person over the last N days
 -- (admins only, through the table's row-level security). The screen groups

@@ -4,11 +4,11 @@ import { useEffect, useState } from "react";
 import { SH, InfoBox } from "./shared/components.jsx";
 import { useTheme } from "./shared/ThemeContext.jsx";
 import { fetchLlmUsageReport } from "../db/models.js";
-import { groupUsage, formatCost } from "../llm/usageCost.js";
+import { groupUsage, formatCost, LONG_CONTEXT_MODELS } from "../llm/usageCost.js";
 
 const DAY_CHOICES = [7, 30, 90];
 const APP_NAMES = { flow: "Flow", loop: "Loop", lens: "Lens", unknown: "Unknown app" };
-const KEY_NAMES = { platform: "Platform key (you pay)", own: "User's own key" };
+const KEY_NAMES = { platform: "Platform key (you pay)", own: "User's own key", unknown: "Not recorded (either key)" };
 
 export function AiUsagePanel({ users = [] }) {
   const { C, FONT } = useTheme();
@@ -34,7 +34,8 @@ export function AiUsagePanel({ users = [] }) {
   const all = rows ? groupUsage(rows, "app") : [];
   const total = all.reduce((t, g) => ({ calls: t.calls + g.calls, tokens: t.tokens + g.tokens, cost: t.cost + g.cost, unpriced: t.unpriced + g.unpriced }),
     { calls: 0, tokens: 0, cost: 0, unpriced: 0 });
-  const platform = rows ? groupUsage(rows.filter(r => r.key_source !== "own"), "app").reduce((s, g) => s + g.cost, 0) : 0;
+  const unknownCalls = rows ? rows.filter(r => r.key_source === "unknown").reduce((n, r) => n + (Number(r.calls) || 0), 0) : 0;
+  const platform = rows ? groupUsage(rows.filter(r => r.key_source === "platform"), "app").reduce((s, g) => s + g.cost, 0) : 0;
 
   const th = { textAlign: "left", padding: "6px 10px", color: C.muted, fontWeight: 700, fontSize: 10, letterSpacing: 0.5, textTransform: "uppercase", fontFamily: FONT };
   const td = { padding: "6px 10px", fontSize: 11, color: C.text, fontFamily: FONT };
@@ -81,7 +82,7 @@ export function AiUsagePanel({ users = [] }) {
       {rows && rows.length > 0 && (<>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontFamily: FONT }}>
           {[["Requests", total.calls.toLocaleString()], ["Tokens", total.tokens.toLocaleString()],
-            ["Estimated cost", formatCost(total.cost)], ["Estimated cost on your key", formatCost(platform)]].map(([label, value]) => (
+            ["Estimated cost", formatCost(total.cost)], ["Estimated cost on your key", formatCost(platform) + (unknownCalls ? "+" : "")]].map(([label, value]) => (
             <div key={label} style={{ padding: 12, border: `1px solid ${C.border}`, borderRadius: 8, minWidth: 130 }}>
               <div style={{ fontSize: 9, color: C.muted, letterSpacing: 1, textTransform: "uppercase" }}>{label}</div>
               <div style={{ fontSize: 22, fontWeight: 700, color: C.text }}>{value}</div>
@@ -89,7 +90,7 @@ export function AiUsagePanel({ users = [] }) {
           ))}
         </div>
         <div style={{ fontSize: 11, color: C.muted, fontFamily: FONT }}>
-          Costs are estimates from list prices per model family, not an invoice. {total.unpriced ? `${total.unpriced} requests used a model with no price and are counted but not costed. ` : ""}Token counts only; no prompts or replies are stored.
+          Costs are estimates from list prices per model family, not an invoice. {total.unpriced ? `${total.unpriced} requests used a model with no price and are counted but not costed. ` : ""}{unknownCalls ? `${unknownCalls} requests don't say which key paid (made since saved keys went live), so they are not in "on your key". ` : ""}{rows.some(r => LONG_CONTEXT_MODELS.includes(r.model)) ? "Haiku 5.5 costs five times more for prompts over 100,000 tokens, so its figure is a minimum. " : ""}Token counts only; no prompts or replies are stored.
         </div>
         {table("By app", "app")}
         {table("By feature", "feature")}

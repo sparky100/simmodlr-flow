@@ -6,9 +6,16 @@ const row = (o) => ({ app: "flow", feature: "results", model: "claude-sonnet-5-5
 
 describe("usage cost estimate", () => {
   it("prices by model family and counts cache reads and writes", () => {
-    expect(estimateCost(row({ input_tokens: 1e6, output_tokens: 1e6 }))).toBeCloseTo(18);
-    expect(estimateCost(row({ cache_read_tokens: 1e6 }))).toBeCloseTo(0.3);
-    expect(estimateCost(row({ cache_write_tokens: 1e6 }))).toBeCloseTo(3.75);
+    expect(estimateCost(row({ input_tokens: 1e6, output_tokens: 1e6 }))).toBeCloseTo(12);
+    expect(estimateCost(row({ cache_read_tokens: 1e6 }))).toBeCloseTo(0.1);
+    expect(estimateCost(row({ cache_write_tokens: 1e6 }))).toBeCloseTo(2.5);
+  });
+  it("prices the exact model, not its family", () => {
+    expect(estimateCost(row({ model: "claude-haiku-5-5", input_tokens: 1e6, output_tokens: 1e6 }))).toBeCloseTo(0.6);
+    expect(estimateCost(row({ model: "claude-opus-5-5", input_tokens: 1e6 }))).toBeCloseTo(4);
+    expect(estimateCost(row({ model: "claude-opus-5", input_tokens: 1e6 }))).toBeCloseTo(5);
+    expect(estimateCost(row({ model: "claude-sonnet-5-5-20261001", input_tokens: 1e6 }))).toBeCloseTo(2);
+    expect(priceForModel("claude-sonnet-9")).toBeNull();
   });
   it("leaves an unknown model unpriced rather than guessing", () => {
     expect(priceForModel("something-new")).toBeNull();

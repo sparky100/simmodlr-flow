@@ -31,9 +31,10 @@ describe("llm_usage table", () => {
 
 describe("llm_usage key_source and report", () => {
   const KEY = KEY_SQL.replace(/--.*$/gm, "");
-  it("records whose key paid, defaulting old rows to the platform key", () => {
-    expect(KEY).toMatch(/add column if not exists key_source text not null default 'platform'/i);
-    expect(KEY).toMatch(/check \(key_source in \('platform', 'own'\)\)/i);
+  it("records whose key paid; requests since saved keys went live stay unknown", () => {
+    expect(KEY).toMatch(/add column if not exists key_source text not null default 'unknown'/i);
+    expect(KEY).toMatch(/check \(key_source in \('platform', 'own', 'unknown'\)\)/i);
+    expect(KEY).toMatch(/set key_source = 'platform'\s+where key_source = 'unknown' and created_at < timestamptz '2026-12-27 12:15:30\+00'/i);
     expect(buildUsageRow({ userId: "u", body: {}, kind: "k", model: "m", maxTokens: 1, streamed: false, ownKey: true,
       usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } }).key_source).toBe("own");
     expect(buildUsageRow({ userId: "u", body: {}, kind: "k", model: "m", maxTokens: 1, streamed: false,
