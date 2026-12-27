@@ -15,6 +15,7 @@ import { useToast } from "./shared/ToastContext.jsx";
 import { resolveExposedParams } from "../engine/exposed-params.js";
 import { enumerateSweepableParams } from "../engine/sweep-params.js";
 import { PublishPanel } from "./PublishPanel.jsx";
+import { ProblemEditor } from "./ProblemEditor.jsx";
 
 const SANS = "Inter,'Segoe UI',Arial,sans-serif";
 
@@ -291,6 +292,7 @@ export function AccessTab({
                 );
               })()}
             </section>
+            <ProblemEditor model={model} setField={setField}/>
           </div>
   );
 }

@@ -259,6 +259,8 @@ const ModelDetail=({modelId,modelData,onBack,onRefresh,onLatestVersionChange,ove
     // Owner curation for the stakeholder view — never AI-generated, always
     // preserved from the current model (same rationale as sections above).
     exposedParams: current.exposedParams || [],
+    // The question, levers and measures are the owner's framing: never AI-generated.
+    ...(current.problem ? { problem: current.problem } : {}),
     // Evidence is never AI-generated (the AI has no sources): keep the modeller's
     // own. The AI may add assumptions and link them; nothing existing is overwritten.
     ...mergeAiRegisters(current, nextModel),

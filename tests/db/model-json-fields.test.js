@@ -34,6 +34,7 @@ const FULL = {
   timeUnit: "days",
   epoch: "2026-01-01T00:00:00.000Z",
   notes: "## Notes\n\nKeep me.",
+  problem: { question: "What would it take?", levers: [{ label: "Staff", paths: ["entityTypes.et_s.count"], min: 1, max: 5 }], measures: [{ label: "Through in time", kind: "within", limit: 30, goal: { operator: ">=", percent: 90 } }], caveat: "Tuned, not validated." },
   evidence: [{ id: "ev_arrivals", name: "ED audit", type: "data", description: "Hourly arrivals", source: "Trust BI 4471", strength: 0.6, dateCaptured: "2025-11-03", lastVerified: "2026-09-01", dataPoints: [{ time: 0, value: 4 }] }],
   assumptions: [{ id: "as_fifo", name: "FIFO triage", text: "No clinical prioritisation.", contested: true, confidence: 0.3 }],
   backingLinks: [
@@ -95,7 +96,7 @@ describe("every model_json field survives", () => {
 
   it("version restore takes every field from the version", () => {
     // The current model has different values for every field.
-    const current = { ...FULL, ...Object.fromEntries(MODEL_JSON_ARRAY_FIELDS.map(f => [f, []])), graph: null, experimentDefaults: {}, timeUnit: "minutes", epoch: null, notes: "today" };
+    const current = { ...FULL, ...Object.fromEntries(MODEL_JSON_ARRAY_FIELDS.map(f => [f, []])), graph: null, experimentDefaults: {}, timeUnit: "minutes", epoch: null, notes: "today", problem: { question: "Today?" } };
     const restored = restoreModelFromVersion(current, JSON.parse(JSON.stringify(FULL)));
     for (const field of MODEL_JSON_FIELDS) expect(restored[field], field).toEqual(FULL[field]);
     expect(restored.id).toBe(current.id);

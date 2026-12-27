@@ -52,6 +52,7 @@ function normalizeModel(payload: ModelRecord, nameOverride?: string): ModelRecor
   if (Array.isArray(source.assumptions))  model.assumptions  = source.assumptions;
   if (Array.isArray(source.backingLinks)) model.backingLinks = source.backingLinks;
   if (typeof source.notes === "string" && source.notes) model.notes = source.notes;
+  if (source.problem && typeof source.problem === "object" && !Array.isArray(source.problem)) model.problem = source.problem;
   return model;
 }
 
@@ -431,6 +432,7 @@ Deno.serve(async (request: Request) => {
       ...(Array.isArray(model.assumptions) && model.assumptions.length ? { assumptions: model.assumptions } : {}),
       ...(Array.isArray(model.backingLinks) && model.backingLinks.length ? { backingLinks: model.backingLinks } : {}),
       ...(typeof model.notes === "string" && model.notes ? { notes: model.notes } : {}),
+      ...(model.problem && typeof model.problem === "object" ? { problem: model.problem } : {}),
     },
     owner_id: user.id,
   };

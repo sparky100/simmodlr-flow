@@ -136,6 +136,7 @@ export function norm(r) {
     evidence:       modelJson.evidence ?? [],
     assumptions:    modelJson.assumptions ?? [],
     backingLinks:   modelJson.backingLinks ?? [],
+    ...(modelJson.problem && typeof modelJson.problem === 'object' ? { problem: modelJson.problem } : {}),
     owner_id:       r.owner_id,
     owner:          r.owner_id,
     createdAt:      r.created_at,
@@ -171,6 +172,7 @@ function modelJsonFromModel(model = {}) {
   if (model.assumptions?.length) json.assumptions = model.assumptions;
   if (model.backingLinks?.length) json.backingLinks = model.backingLinks;
   if (model.notes) json.notes = model.notes;
+  if (model.problem && typeof model.problem === 'object') json.problem = model.problem;
   return json;
 }
 

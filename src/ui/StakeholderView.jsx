@@ -24,6 +24,8 @@ import { fetchModelSchedules, buildSchedulesMap } from "../db/models.js";
 import { Btn } from "./shared/components.jsx";
 import { useTheme } from "./shared/ThemeContext.jsx";
 import { StakeholderRunCanvas } from "./StakeholderRunCanvas.jsx";
+import { ProblemPage } from "./ProblemPage.jsx";
+import { resolveProblem } from "../engine/problem-page.js";
 
 const SANS = "Inter,'Segoe UI',Arial,sans-serif";
 
@@ -39,9 +41,12 @@ export function StakeholderView({ model, plan = "free", isAdmin = false, tierPol
   const [outcome, setOutcome] = useState(null); // { batch, reps }
   const [watching, setWatching] = useState(false); // showing StakeholderRunCanvas instead of settings
   const [watchModel, setWatchModel] = useState(null); // the patched model snapshot being watched
+  const [plainView, setPlainView] = useState(false); // chose the settings-and-run surface over the question page
   const cancelRef = useRef(null);
 
   const { resolved } = resolveExposedParams(model);
+  // A model with a question opens on the question-first page (ProblemPage).
+  const problem = useMemo(() => resolveProblem(model), [model]);
 
   const experimentDefaults = model.experimentDefaults || {};
   const terminationMode = experimentDefaults.terminationMode === "condition" ? "condition" : "time";
@@ -149,15 +154,17 @@ export function StakeholderView({ model, plan = "free", isAdmin = false, tierPol
     setWatching(true);
   };
 
+  const showProblemPage = !!problem && !plainView && !watching;
+
   const panelStyle = { background: C.panel, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16 };
 
   return (
     <div style={{ maxWidth: 860, margin: "0 auto", padding: "24px 16px", display: "flex", flexDirection: "column", gap: 16 }}>
-      <div>
+      {!showProblemPage && (<div>
         <Btn small variant="ghost" onClick={onBack}>← Back to my models</Btn>
-      </div>
+      </div>)}
 
-      <div>
+      {!showProblemPage && (<div>
         <h1 style={{ fontSize: 24, fontWeight: 700, color: C.text, fontFamily: SANS, margin: 0 }}>{model.name}</h1>
         {model.description && (
           <p style={{ fontSize: 14, color: C.muted, fontFamily: SANS, lineHeight: 1.6, margin: "6px 0 0" }}>{model.description}</p>
@@ -165,7 +172,7 @@ export function StakeholderView({ model, plan = "free", isAdmin = false, tierPol
         <div style={{ fontSize: 11, color: C.muted, fontFamily: SANS, marginTop: 6 }}>
           {subtitle || "Shared with you — explore what happens when you change the settings below and run the simulation."}
         </div>
-      </div>
+      </div>)}
 
       {blocked ? (
         <div style={{ ...panelStyle, borderColor: `${C.amber}66` }}>
@@ -173,6 +180,30 @@ export function StakeholderView({ model, plan = "free", isAdmin = false, tierPol
             This model can't be run right now — it has a problem only its owner can fix. Let them know, and try again once it's updated.
           </div>
         </div>
+      ) : showProblemPage ? (
+        schedulesState.status === "ready" ? (
+          <ProblemPage
+            model={model}
+            problem={problem}
+            admission={admission}
+            schedulesMap={schedulesState.map}
+            warmupPeriod={warmupPeriod}
+            maxSimTime={maxSimTime}
+            subtitle={subtitle}
+            onBack={onBack}
+            onWatch={patched => { setWatchModel(patched); setWatching(true); }}
+            onOpenSettings={() => setPlainView(true)}
+          />
+        ) : (
+          <div style={panelStyle}>
+            <div style={{ fontSize: 13, color: schedulesState.status === "error" ? C.red : C.muted, fontFamily: SANS, display: "flex", gap: 10, alignItems: "center" }}>
+              {schedulesState.status === "error" ? "Couldn't load part of the model." : "Preparing the model…"}
+              {schedulesState.status === "error" && (
+                <Btn small variant="ghost" onClick={() => setSchedulesState(s => ({ ...s, retryKey: s.retryKey + 1 }))}>Try again</Btn>
+              )}
+            </div>
+          </div>
+        )
       ) : watching ? (
         <StakeholderRunCanvas
           model={watchModel}

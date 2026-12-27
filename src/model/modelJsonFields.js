@@ -21,8 +21,12 @@ export const MODEL_JSON_ARRAY_FIELDS = Object.freeze([
 /** Object-valued fields (missing → graph: null, experimentDefaults: {}). */
 export const MODEL_JSON_OBJECT_FIELDS = Object.freeze(["graph", "experimentDefaults"]);
 
-/** Scalar settings, copied only when set. */
-export const MODEL_JSON_SCALAR_FIELDS = Object.freeze(["timeUnit", "epoch", "notes"]);
+/**
+ * Settings copied only when set. `problem` is an object (the question the model
+ * explores, its levers and measures: engine/problem-page.js); it is carried
+ * whole, never merged, and a model without one simply has none.
+ */
+export const MODEL_JSON_SCALAR_FIELDS = Object.freeze(["timeUnit", "epoch", "notes", "problem"]);
 
 export const MODEL_JSON_FIELDS = Object.freeze([
   ...MODEL_JSON_ARRAY_FIELDS, ...MODEL_JSON_OBJECT_FIELDS, ...MODEL_JSON_SCALAR_FIELDS,
