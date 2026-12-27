@@ -153,30 +153,15 @@ function applyQueuePattern(model, patternId, anchorNode, customer) {
   }
 
   if (patternId === "reneging") {
-    const allIds = new Set([...(model.bEvents || []), ...(model.cEvents || []), ...(model.queues || []), ...(model.entityTypes || [])].map(item => item.id || item.name));
-    const renegeId = makeId("renege", allIds);
-    const queueEsc = queue.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const arrivalPattern = new RegExp(`ARRIVE\\([^,]+,\\s*${queueEsc}\\)`, "i");
-    let attached = false;
-    const bEvents = (model.bEvents || []).map(event => {
-      if (!arrivalPattern.test(effectParts(event.effect).join(";"))) return event;
-      attached = true;
-      return {
-        ...event,
-        schedules: [
-          ...(event.schedules || []),
-          { eventId: renegeId, dist: "Fixed", distParams: { value: "10" }, isRenege: true },
-        ],
-      };
-    });
-    if (!attached) return null;
+    // Queue-level patience (ADR-017) is the recommended abandonment setup: the
+    // engine schedules the give-up itself, and it shows on the queue (badge,
+    // detail line, Define > Queues). Keep any patience already configured.
     return {
       model: {
         ...model,
-        bEvents: [
-          ...bEvents,
-          { id: renegeId, name: `${queue.name} Abandonment Timer`, scheduledTime: "9999", effect: "RENEGE(ctx)", schedules: [] },
-        ],
+        queues: (model.queues || []).map(item => item.id === queue.id && !item.renegeDist
+          ? { ...item, renegeDist: "Fixed", renegeDistParams: { value: "10" } }
+          : item),
       },
       appliedToSelection: true,
     };

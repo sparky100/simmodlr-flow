@@ -175,12 +175,8 @@ describe("visual designer graph operations", () => {
     const reneging = addVisualPattern(baseModel, "reneging", { anchorNode: mainQueueNode });
     expect(reneging.appliedToSelection).toBe(true);
     expect(reneging.model.queues).toHaveLength(baseModel.queues.length);
-    expect(reneging.model.bEvents.find(event => event.id === "arrival").schedules).toEqual(expect.arrayContaining([
-      expect.objectContaining({ isRenege: true }),
-    ]));
-    expect(reneging.model.bEvents).toEqual(expect.arrayContaining([
-      expect.objectContaining({ effect: "RENEGE(ctx)" }),
-    ]));
+    expect(reneging.model.queues.find(q => q.id === "main-q")).toEqual(expect.objectContaining({ renegeDist: "Fixed" }));
+    expect(reneging.model.bEvents).toHaveLength(baseModel.bEvents.length);
   });
 
   it("can place a newly added visual node at a requested canvas position", () => {
