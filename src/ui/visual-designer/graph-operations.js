@@ -2,7 +2,7 @@ import { deriveGraphFromModel, graphLayoutFromDerivedGraph, sectionBlockLayout, 
 import { extractQueueNamesFromCondition } from "../../model/conditionFormat.js";
 import { renameQueue, renameContainer, renameServerInEvent } from "../../engine/queue-refs.js";
 import { PATTERN_COMPONENTS } from "../../library/patternSections.js";
-import { addSectionComponent, defaultLinkChoices, linkKey } from "../../model/sectionComponent.js";
+import { addSectionComponent, tidyAfterDelete, defaultLinkChoices, linkKey } from "../../model/sectionComponent.js";
 import { classifyActivityEffect, effectText, extractReleaseTarget, macroCalls, replaceMacroCall, stripReleaseTarget, withReleaseTarget } from "../../model/macroParser.js";
 
 function clean(value = "") {
@@ -1417,7 +1417,7 @@ export function deleteVisualNode(model, node) {
     if (queue && queue.name) {
       const esc = escRe(queue.name);
       const condPat = new RegExp(`queue\\(${esc}\\)`, "i");
-      const effPat = new RegExp(`(?:ASSIGN|DELAY)\\(${esc}`, "i");
+      const effPat = new RegExp(`(?:ASSIGN|DELAY)\\(\\s*${esc}\\s*[,)]`, "i");
 
       const affectedCIds = new Set(
         cEvents
@@ -1504,6 +1504,7 @@ export function deleteVisualNode(model, node) {
     next.containerTypes = (model.containerTypes || []).filter(ct => ct.id !== node.refId);
   }
 
+  next = tidyAfterDelete(model, next);
   return updateGraphLayout(next, deriveGraphFromModel(next));
 }
 

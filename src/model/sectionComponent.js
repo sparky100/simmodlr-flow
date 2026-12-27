@@ -51,6 +51,55 @@ function mapTexts(value, fn, key = "") {
 
 const slug = (s) => String(s || "section").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "section";
 
+// ── Tidy after a delete ──────────────────────────────────────────────────────
+
+const ELEMENT_FIELDS = ["queues", "entityTypes", "bEvents", "cEvents", "containerTypes"];
+
+/** Is this entity type named (or its id given) anywhere in the model other than its own definition, sections and layout? */
+function entityTypeReferenced(model, type) {
+  // Match against every type's name together, longest first, so "Server" is not found inside "Server 2".
+  const mine = new Set([type.name, type.id].filter(Boolean));
+  const re = namesRegex(arr(model.entityTypes).flatMap(t => [t.name, t.id]).concat([...mine]));
+  if (!re) return false;
+  let found = false;
+  const look = (text) => { for (const m of text.matchAll(re)) if (mine.has(m[0])) found = true; };
+  for (const [k, v] of Object.entries(model)) {
+    if (k === "sections" || k === "graph" || k === "layout") continue;
+    if (k === "entityTypes") { arr(v).forEach(t => { if (t.id !== type.id) eachText({ ...t, attrDefs: undefined }, look); }); continue; }
+    eachText(v, look, k);
+  }
+  return found;
+}
+
+/**
+ * Called after something is deleted in Draw. Takes away what the deletion left behind, and nothing else:
+ *  - an entity type that belongs to a section, was in use before, and is now used by nothing;
+ *  - section members that no longer exist;
+ *  - a section that had members and now has none.
+ * An entity type nobody had used, or that is not in a section, is never touched.
+ * @param {Record<string, any>} before  the model before the delete
+ * @param {Record<string, any>} after   the model after the delete
+ */
+export function tidyAfterDelete(before, after) {
+  const sections = arr(after.sections);
+  if (!sections.length) return after;
+  const owned = new Set(sections.flatMap(s => arr(s.memberIds)));
+  let next = after;
+  const gone = arr(after.entityTypes).filter(t =>
+    owned.has(t.id) && entityTypeReferenced(before, t) && !entityTypeReferenced(after, t));
+  if (gone.length) {
+    const goneIds = new Set(gone.map(t => t.id));
+    next = { ...next, entityTypes: arr(next.entityTypes).filter(t => !goneIds.has(t.id)) };
+  }
+  const alive = new Set(ELEMENT_FIELDS.flatMap(f => arr(next[f]).map(e => e.id)));
+  const hadMembers = new Set(arr(before.sections).filter(s => arr(s.memberIds).length).map(s => s.id));
+  const tidied = sections
+    .map(s => ({ ...s, memberIds: arr(s.memberIds).filter(id => alive.has(id)) }))
+    .filter(s => s.memberIds.length || !hadMembers.has(s.id));
+  const changed = tidied.length !== sections.length || tidied.some((s, i) => s.memberIds.length !== arr(sections[i]?.memberIds).length);
+  return gone.length || changed ? { ...next, sections: tidied } : next;
+}
+
 // ── Save ─────────────────────────────────────────────────────────────────────
 
 /**
