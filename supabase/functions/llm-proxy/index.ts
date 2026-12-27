@@ -25,6 +25,8 @@ type LlmProxyRequest = {
   // Optional app-assigned feature id (e.g. "help", "results"), so the admin
   // can give one feature its own model. See featureModels in the config.
   feature?: string;
+  // True only for a genuine Help request (see isGenuineHelp). Help is free.
+  help?: boolean;
 };
 type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 const VALID_EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
@@ -152,6 +154,43 @@ function normalizeMessages(messages: unknown): LlmMessage[] {
     : [];
 }
 
+// ── Help is free, so only genuine Help counts as Help ──
+// The apps label a request "help" themselves (feature "help", or kind
+// "help-assistant"), and the proxy cannot trust a label: anyone calling it
+// directly could otherwise get unlimited general AI on the platform key. A
+// request is treated as Help only when its shape is what the apps' Help
+// panels send: one system message that opens with a Help assistant's own
+// first line, then a short conversation ending in a user question, with no
+// huge messages. Anything else labelled help is handled like any other
+// request (no free pass, no Help model). Real Help users never notice.
+export const HELP_KIND = "help-assistant";
+export const HELP_FEATURE = "help";
+export const HELP_SYSTEM_OPENINGS = [
+  "You are the flow Simulation Assistant.",
+  "You are the Loop Help Assistant.",
+  "You are the Lens Help Assistant.",
+];
+export const HELP_MAX_MESSAGES = 13;           // up to 12 turns of history plus the question
+export const HELP_MAX_HISTORY_CHARS = 24_000;  // any earlier turn (a 4000-token answer is about 16,000 characters)
+export const HELP_MAX_QUESTION_CHARS = 150_000; // the latest turn (Loop attaches the model to it)
+export const HELP_MAX_TOKENS = 4000;
+
+export function claimsHelp(body: Record<string, unknown>): boolean {
+  return body.feature === HELP_FEATURE || body.kind === HELP_KIND;
+}
+
+export function isGenuineHelp(messages: LlmMessage[]): boolean {
+  const system = messages.filter(m => m.role === "system");
+  const rest = messages.filter(m => m.role !== "system");
+  if (system.length !== 1) return false;
+  const opening = (system[0].content || "").trimStart();
+  if (!HELP_SYSTEM_OPENINGS.some(o => opening.startsWith(o))) return false;
+  if (!rest.length || rest.length > HELP_MAX_MESSAGES) return false;
+  if (rest[rest.length - 1].role === "assistant") return false;
+  return rest.every((m, i) =>
+    (m.content || "").length <= (i === rest.length - 1 ? HELP_MAX_QUESTION_CHARS : HELP_MAX_HISTORY_CHARS));
+}
+
 export function normalizeRequest(body: Record<string, unknown>, config: LlmProviderConfig): LlmProxyRequest | Response {
   const messages = normalizeMessages(body.messages);
   if (!messages.length) {
@@ -166,15 +205,28 @@ export function normalizeRequest(body: Record<string, unknown>, config: LlmProvi
       maxTokens: Math.min(Number(body.max_tokens) || 450, 1000), stream: true, responseFormat: "text",
     };
   }
-  const kind = String(body.kind || "narrative");
+  let kind = String(body.kind || "narrative");
+  let feature = typeof body.feature === "string" && /^[a-z0-9_-]{1,40}$/.test(body.feature) ? body.feature : undefined;
+  let help = false;
+  if (claimsHelp(body)) {
+    if (isGenuineHelp(messages)) {
+      help = true;
+      feature = HELP_FEATURE;
+      if (kind === HELP_KIND) kind = "narrative";
+    } else {
+      // Labelled help but not shaped like it: ordinary request, no Help treatment.
+      if (feature === HELP_FEATURE) feature = undefined;
+      if (kind === HELP_KIND) kind = "narrative";
+      console.warn("[llm-proxy] request claimed to be help but is not shaped like it", { messages: messages.length });
+    }
+  }
   const ceiling = kind === MODEL_BUILDER_KIND
     ? (config.buildMaxTokensPerRun || DEFAULT_BUILD_MAX_TOKENS)
     : (config.maxTokensPerRun || 16000);
   return {
     version: String(body.version || "2026-05-05"),
-    kind, messages,
-    feature: typeof body.feature === "string" && /^[a-z0-9_-]{1,40}$/.test(body.feature) ? body.feature : undefined,
-    maxTokens: Math.min(Number(body.maxTokens) || Number(body.max_tokens) || 450, ceiling),
+    kind, messages, feature, help,
+    maxTokens: Math.min(Number(body.maxTokens) || Number(body.max_tokens) || 450, help ? Math.min(ceiling, HELP_MAX_TOKENS) : ceiling),
     stream: body.stream !== false,
     responseFormat: body.responseFormat === "json" ? "json" : "text",
     effort: VALID_EFFORTS.includes(body.effort as Effort) ? body.effort as Effort : undefined,
@@ -814,12 +866,11 @@ Deno.serve(async request => {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: CORS_HEADERS });
 
   const config = await loadConfig();
-  if (isRateLimited(rateLimitKey(user), config.rateLimitPerHour || 25)) {
-    return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
-  }
+  const rateLimited = () => isRateLimited(rateLimitKey(user), config.rateLimitPerHour || 25);
 
   const contentType = request.headers.get("content-type") || "";
   if (contentType.includes("multipart/form-data")) {
+    if (rateLimited()) return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
     try {
       const form = await request.formData();
       const audio = form.get("audio");
@@ -851,6 +902,7 @@ Deno.serve(async request => {
   // configured (like transcription above) -- handled before the apiKey check
   // below, since it doesn't need one.
   if (body.action === "fetch_url") {
+    if (rateLimited()) return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
     return await handleFetchUrl(body.url);
   }
 
@@ -860,6 +912,11 @@ Deno.serve(async request => {
 
   const proxyRequest = normalizeRequest(body, config);
   if (proxyRequest instanceof Response) return proxyRequest;
+  // Genuine Help is free and not limited (Simon, 2026-12-27); everything else
+  // counts toward the hourly limit as before.
+  if (!proxyRequest.help && rateLimited()) {
+    return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
+  }
   const requestConfig = configForRequest(proxyRequest, config);
   if (requestConfig !== config) console.log("[llm-proxy] model override", { feature: proxyRequest.feature, kind: proxyRequest.kind, model: requestConfig.model, maxTokens: proxyRequest.maxTokens });
   const upstream = await callProvider(proxyRequest, requestConfig);

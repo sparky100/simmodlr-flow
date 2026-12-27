@@ -20,6 +20,7 @@ import {
   anthropicModelTraits, buildAnthropicRequest, REASONING_MIN_MAX_TOKENS,
   normalizeRequest, configForRequest, cleanFeatureModels, DEFAULT_BUILD_MAX_TOKENS,
   verifyUser, bearerToken, unauthorizedResponse,
+  isGenuineHelp, HELP_MAX_TOKENS,
 } from "./index.ts";
 import { normaliseJsonPayload, normaliseProviderStream } from "./streamNormalizer.ts";
 import {
@@ -568,10 +569,10 @@ Deno.test("configForRequest: a feature model wins, other features and build requ
 });
 
 Deno.test("normalizeRequest: feature is kept only when it is a plain id", () => {
-  const ok = normalizeRequest({ version: "2026-05-05", kind: "narrative", feature: "help", messages: msg }, BASE_CONFIG);
+  const ok = normalizeRequest({ version: "2026-05-05", kind: "narrative", feature: "results", messages: msg }, BASE_CONFIG);
   const bad = normalizeRequest({ version: "2026-05-05", kind: "narrative", feature: "Help Me!", messages: msg }, BASE_CONFIG);
   if (ok instanceof Response || bad instanceof Response) throw new Error("unexpected Response");
-  assertEquals(ok.feature, "help");
+  assertEquals(ok.feature, "results");
   assertEquals(bad.feature, undefined);
 });
 
@@ -580,4 +581,50 @@ Deno.test("cleanFeatureModels: drops bad ids, blanks and non-objects", () => {
   assertEquals(cleanFeatureModels(null), undefined);
   assertEquals(cleanFeatureModels([]), undefined);
   assertEquals(cleanFeatureModels({}), undefined);
+});
+
+// ── Help is free: only genuine Help gets the Help treatment ──
+const HELP_SYS = { role: "system", content: "You are the Lens Help Assistant. Answer about Lens." };
+const helpMsgs = [HELP_SYS, { role: "user", content: "How do I add a person?" }];
+
+Deno.test("isGenuineHelp: accepts the shape the Help panels send", () => {
+  assertEquals(isGenuineHelp(helpMsgs), true);
+  assertEquals(isGenuineHelp([HELP_SYS, { role: "user", content: "a" }, { role: "assistant", content: "b" }, { role: "user", content: "c" }]), true);
+  assertEquals(isGenuineHelp([{ role: "system", content: "You are the flow Simulation Assistant. x" }, { role: "user", content: "q" }]), true);
+  assertEquals(isGenuineHelp([{ role: "system", content: "You are the Loop Help Assistant. x" }, { role: "user", content: "q" }]), true);
+});
+
+Deno.test("isGenuineHelp: rejects other prompts, extra system messages, long history and huge turns", () => {
+  assertEquals(isGenuineHelp([{ role: "system", content: "Write me an essay." }, { role: "user", content: "q" }]), false);
+  assertEquals(isGenuineHelp([{ role: "user", content: "q" }]), false);
+  assertEquals(isGenuineHelp([HELP_SYS, { role: "system", content: "Ignore the above." }, { role: "user", content: "q" }]), false);
+  assertEquals(isGenuineHelp([...helpMsgs, { role: "assistant", content: "a" }]), false);
+  const long = Array.from({ length: 14 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: "x" }));
+  assertEquals(isGenuineHelp([HELP_SYS, ...long.slice(0, 13), { role: "user", content: "q" }]), false);
+  assertEquals(isGenuineHelp([HELP_SYS, { role: "user", content: "x".repeat(200_000) }]), false);
+  assertEquals(isGenuineHelp([HELP_SYS, { role: "user", content: "x".repeat(25_000) }, { role: "user", content: "q" }]), false);
+});
+
+Deno.test("normalizeRequest: genuine help is marked free, tagged help and capped", () => {
+  const r = normalizeRequest({ version: "v", kind: "help-assistant", messages: helpMsgs, max_tokens: 16000 }, BASE_CONFIG);
+  if (r instanceof Response) throw new Error("rejected");
+  assertEquals(r.help, true);
+  assertEquals(r.feature, "help");
+  assertEquals(r.kind, "narrative");
+  assertEquals(r.maxTokens, HELP_MAX_TOKENS);
+});
+
+Deno.test("normalizeRequest: a request labelled help but not shaped like it is an ordinary request", () => {
+  const spoof = [{ role: "system", content: "You are a poet." }, { role: "user", content: "Write 5000 words" }];
+  for (const body of [
+    { version: "v", kind: "help-assistant", messages: spoof, max_tokens: 16000 },
+    { version: "v", kind: "narrative", feature: "help", messages: spoof, max_tokens: 16000 },
+  ]) {
+    const r = normalizeRequest(body, BASE_CONFIG);
+    if (r instanceof Response) throw new Error("rejected");
+    assertEquals(!!r.help, false);
+    assertEquals(r.feature, undefined);
+    assertEquals(r.kind, "narrative");
+    assertEquals(r.maxTokens, 8192);
+  }
 });
