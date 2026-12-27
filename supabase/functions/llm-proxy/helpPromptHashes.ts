@@ -1,0 +1,15 @@
+// SHA-256 of every Help system prompt the three apps send, so the proxy can
+// tell a real Help request from one that only claims to be. Help is free and
+// unlimited, so the instructions in it must be exactly the app's own: a caller
+// who writes their own system prompt gets no free pass.
+//
+// Regenerate after a Help prompt or a guide behind it changes. From the Flow repo:
+//   node scripts/help-prompt-hashes.mjs --loop ../sd-studio --lens ../lens
+// (run `npm ci` in each repo first), then ADD the new hash and keep the old
+// one while app builds that still send it are live. A stale hash is safe: Help
+// then counts as an ordinary request until it is added.
+export const HELP_PROMPT_HASHES: Record<string, string> = {
+  "87d8b14fe67537c547b67961615236a88499fc1fdf6726524746ece73e3f7040": "flow",
+  "804d85381aedd720a1a66d5b8467f5611a2ec20e0fff9d3168b8879283963042": "loop",
+  "d13cbd66d82f1ecf5a4a693f8fb2d4e9ca9d5aa823b7835a70022bb287099aeb": "lens",
+};
