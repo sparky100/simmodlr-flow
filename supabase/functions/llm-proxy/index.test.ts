@@ -302,14 +302,22 @@ Deno.test("anthropicModelTraits: an unrecognised id sends only universally-accep
   assertEquals(t.serverFallback, false);
 });
 
-Deno.test("buildAnthropicRequest: claude-haiku-4-5 (live today) is unchanged", () => {
+Deno.test("buildAnthropicRequest: claude-haiku-4-5 (live today) is unchanged apart from the cacheable system prompt", () => {
   const { headers, body } = buildAnthropicRequest(req(), cfg("claude-haiku-4-5"));
   assertEquals(body, {
-    model: "claude-haiku-4-5", system: "You are helpful.",
+    model: "claude-haiku-4-5",
+    system: [{ type: "text", text: "You are helpful.", cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: "Hi" }],
     max_tokens: 450, stream: true, temperature: 0.3,
   });
   assertEquals(headers, { "Content-Type": "application/json", "x-api-key": "sk-test", "anthropic-version": "2023-06-01" });
+});
+
+Deno.test("buildAnthropicRequest: the system prompt is marked cacheable with its text unchanged, and no system prompt stays absent", () => {
+  const { body } = buildAnthropicRequest(req(), cfg("claude-sonnet-4-6"));
+  assertEquals(body.system, [{ type: "text", text: "You are helpful.", cache_control: { type: "ephemeral" } }]);
+  const none = buildAnthropicRequest({ ...req(), messages: [{ role: "user", content: "Hi" }] }, cfg("claude-sonnet-4-6"));
+  assertEquals(none.body.system, undefined);
 });
 
 Deno.test("buildAnthropicRequest: a request-level effort reaches a 4.6 model, which keeps its temperature", () => {
