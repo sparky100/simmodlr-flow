@@ -218,28 +218,31 @@ export function MarkdownContent({ text, style }) {
             );
           case "table":
             return (
-              <table key={key} style={{ borderCollapse: "collapse", width: "100%", marginBottom: SPACE.sm, fontSize: 11 }}>
-                <thead>
-                  <tr>
-                    {block.headers.map((h, j) => (
-                      <th key={j} style={{ padding: "4px 8px", textAlign: "left", borderBottom: `1px solid ${C.border}`, color: C.muted, fontWeight: 700, whiteSpace: "nowrap" }}>
-                        {renderInline(h, `${key}-h${j}`, C)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {block.rows.map((row, j) => (
-                    <tr key={j}>
-                      {row.map((cell, k) => (
-                        <td key={k} style={{ padding: "4px 8px", borderBottom: `1px solid ${C.border}33`, color: C.text, lineHeight: 1.5 }}>
-                          {renderInline(cell, `${key}-r${j}c${k}`, C)}
-                        </td>
+              // A wide table scrolls on its own instead of widening the page.
+              <div key={key} style={{ overflowX: "auto", marginBottom: SPACE.sm }}>
+                <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 11 }}>
+                  <thead>
+                    <tr>
+                      {block.headers.map((h, j) => (
+                        <th key={j} style={{ padding: "4px 8px", textAlign: "left", borderBottom: `1px solid ${C.border}`, color: C.muted, fontWeight: 700, whiteSpace: "nowrap" }}>
+                          {renderInline(h, `${key}-h${j}`, C)}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {block.rows.map((row, j) => (
+                      <tr key={j}>
+                        {row.map((cell, k) => (
+                          <td key={k} style={{ padding: "4px 8px", borderBottom: `1px solid ${C.border}33`, color: C.text, lineHeight: 1.5 }}>
+                            {renderInline(cell, `${key}-r${j}c${k}`, C)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             );
           case "codeblock":
             return (

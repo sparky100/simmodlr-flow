@@ -62,6 +62,16 @@ describe('phone layout (412px)', () => {
     expect(onSave).toHaveBeenCalled();
   });
 
+  it('shows Undo in the header once there is something to undo', () => {
+    const { unmount } = header({ canUndo: false });
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    unmount();
+    const onUndo = vi.fn();
+    header({ canUndo: true, onUndo });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(onUndo).toHaveBeenCalled();
+  });
+
   it('asks before discarding, and only discards on the confirm', () => {
     const onDiscard = vi.fn(); const setDiscardConfirm = vi.fn();
     const { unmount } = header({ dirty: true, onDiscard, setDiscardConfirm });
