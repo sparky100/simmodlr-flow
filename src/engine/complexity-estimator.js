@@ -1,5 +1,6 @@
 // @ts-check
 import { getPiecewisePeriods, normalizeDistributionName } from "./distributions.js";
+import { compileArrivalRatePeriods } from "./schedule-pattern.js";
 
 const STAGE_MACROS = new Set(["ASSIGN", "COSEIZE", "MATCH", "BATCH", "UNBATCH", "DELAY"]);
 // Stage macros whose input queue is args[0] and whose output is the B-event(s)
@@ -178,12 +179,46 @@ function resolveScheduleRows(schedule, schedulesMap) {
 }
 
 /**
+ * Expected firings of a self-scheduling arrival over [start, end] when its
+ * rate follows a repeating list of periods (a weekly arrival pattern). Each
+ * period's mean gap gives a rate; the count is the rate integrated over time,
+ * not the average of the gaps, so a busy afternoon weighs more than a quiet
+ * night. Closed periods contribute nothing.
+ * @param {Array<{startTime:string, distribution?:{distParams?:{mean?:string}}, _closed?:boolean}>} periods
+ * @param {number} cycleLength
+ * @param {number} start
+ * @param {number} end
+ */
+function integrateCyclicRate(periods, cycleLength, start, end) {
+  if (!periods.length || !(cycleLength > 0) || !(end > start)) return 0;
+  const segments = periods.map((period, index) => {
+    const from = Number(period.startTime);
+    const to = index + 1 < periods.length ? Number(periods[index + 1].startTime) : cycleLength;
+    const mean = period._closed ? 0 : Number(period.distribution?.distParams?.mean);
+    return { from, to, rate: mean > 0 ? 1 / mean : 0 };
+  });
+  let total = 0;
+  const firstCycle = Math.floor(start / cycleLength);
+  const lastCycle = Math.floor(end / cycleLength);
+  for (let cycle = firstCycle; cycle <= lastCycle; cycle++) {
+    const offset = cycle * cycleLength;
+    for (const seg of segments) {
+      const lo = Math.max(start, offset + seg.from);
+      const hi = Math.min(end, offset + seg.to);
+      if (hi > lo) total += (hi - lo) * seg.rate;
+    }
+  }
+  return total;
+}
+
+/**
  * @param {Record<string, any>} bEvent
  * @param {number|null} maxSimTime
  * @param {string[]} unknowns
  * @param {Record<string, any>} [schedulesMap]
+ * @param {Record<string, any>} [model]
  */
-function estimateRecurringArrivals(bEvent, maxSimTime, unknowns, schedulesMap = {}) {
+function estimateRecurringArrivals(bEvent, maxSimTime, unknowns, schedulesMap = {}, model = {}) {
   const calls = parseCalls(bEvent.effect).filter(call => call.macro === "ARRIVE");
   if (!calls.length) return { plannedArrivals: 0, expectedArrivals: 0, meanArrivalRateByQueue: {}, expectedArrivalsByQueue: {}, firings: 0 };
 
@@ -215,6 +250,28 @@ function estimateRecurringArrivals(bEvent, maxSimTime, unknowns, schedulesMap = 
         for (const call of calls) {
           const queueName = call.args[1] || call.args[0] || "default";
           meanArrivalRateByQueue[queueName] = (meanArrivalRateByQueue[queueName] || 0) + effectiveRate;
+        }
+      }
+      continue;
+    }
+
+    if (distName === "SchedulePattern") {
+      // Weekly arrival rate grid: integrate the rate over the run instead of
+      // treating it as one arrival (which hid the real event count).
+      if (maxSimTime == null) {
+        unknowns.push(`Arrival event '${bEvent.name || bEvent.id}' uses a weekly arrival pattern, but the stop rule is not time-bounded.`);
+        continue;
+      }
+      const { periods, cycleLength } = compileArrivalRatePeriods(
+        schedule.distParams?.schedulePattern, model.epoch, model.timeUnit || "minutes"
+      );
+      const repeats = Math.ceil(integrateCyclicRate(periods, cycleLength || 0, scheduledTime, maxSimTime)) * calls.length;
+      expectedArrivals += repeats;
+      if (maxSimTime > scheduledTime && repeats > 0) {
+        const rate = repeats / calls.length / (maxSimTime - scheduledTime);
+        for (const call of calls) {
+          const queueName = call.args[1] || call.args[0] || "default";
+          meanArrivalRateByQueue[queueName] = (meanArrivalRateByQueue[queueName] || 0) + rate;
         }
       }
       continue;
@@ -318,7 +375,13 @@ function buildStageVisitEstimator(model) {
       bEvent.defaultQueueName,
       ...parseCalls(bEvent.effect)
         .filter(call => call.macro === "RELEASE" || call.macro === "RELEASE_COSEIZED")
-        .map(call => call.macro === "RELEASE" ? call.args[1] : null),
+        .map(call => {
+          if (call.macro === "RELEASE") return call.args[1];
+          // RELEASE_COSEIZED([Nurse, Bed], NextQueue): the optional next queue is the
+          // last argument after the bracketed list of released types.
+          const last = call.args[call.args.length - 1];
+          return call.args.length > 1 && last && !/[[\]]/.test(last) ? last : null;
+        }),
     ].filter(Boolean);
     for (const queueName of conditional) best = Math.max(best, visits(queueName, stack));
     const probabilistic = bEvent.probabilisticRouting || [];
@@ -478,7 +541,7 @@ export function estimateRunComplexity(model, options = {}) {
   const expectedArrivalsByQueue = {};
 
   for (const bEvent of model?.bEvents || []) {
-    const estimate = estimateRecurringArrivals(bEvent, maxSimTime, unknowns, schedulesMap);
+    const estimate = estimateRecurringArrivals(bEvent, maxSimTime, unknowns, schedulesMap, model || {});
     plannedArrivals += estimate.plannedArrivals;
     expectedEntities += estimate.expectedArrivals;
     arrivalFirings += estimate.firings;
