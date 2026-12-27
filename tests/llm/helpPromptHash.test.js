@@ -10,7 +10,7 @@ import { buildHelpAssistantSystemPrompt } from "../../src/llm/help-assistant-pro
 
 describe("Help prompt hash known to llm-proxy", () => {
   it("lists the hash of Flow's current Help system prompt", () => {
-    const hash = createHash("sha256").update(buildHelpAssistantSystemPrompt(), "utf8").digest("hex");
+    const hash = createHash("sha256").update(buildHelpAssistantSystemPrompt().replace(/\r\n/g, "\n"), "utf8").digest("hex");
     const file = readFileSync(new URL("../../supabase/functions/llm-proxy/helpPromptHashes.ts", import.meta.url), "utf8");
     expect(file).toContain(`"${hash}": "flow"`);
   });
