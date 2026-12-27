@@ -711,6 +711,14 @@ Full API reference: `docs/architecture/results-api-design.md`.
 
 **What the viewer sees.** A single page with the model's name and description, the settings you exposed (as bounded number inputs showing the model's baseline value, with per-setting reset), and a **Run** button. Running executes the full replication set in *their* browser using your saved experiment defaults (replication count capped by their account tier) and shows the same KPI summary cards as the Results workspace — averages with confidence indicators. Their changes apply to a temporary in-memory copy: nothing they do modifies or saves to your model, and each viewer run is thrown away when they leave the page.
 
+**Give the model a question.** Under **Access → The question** you can say what the model is for ("What would it take for 95% of children to be through A&E in 4 hours?"). Viewers then open the model on that question instead of the plain settings page. They see the settings you chose as sliders (each tagged *From data*, *Assumed* or *Not backed*, from the evidence and assumptions you recorded), the outcomes that answer the question, where the waiting is, and a plain "How far to trust this" panel. Moving a slider reruns the real model, about 10 runs, and the page says "updating" until the new answer is ready.
+
+- **Outcomes** are the share of finished stays that took at most (or more than) a time limit, with an optional goal such as "at least 95%". Your model's existing goals show beside them as Met or Not met. A figure counts finished stays only; anyone still in the system when a run ends is left out, and the page says so.
+- **Settings** can move several rows together. A weekly shift grid keeps one row per day, so "Doctors on the 14:00 to 22:00 shift" is seven rows set to one value. Tick the rows when you add the setting. If the rows start at different values, the slider says so and moving it sets them all to the same value.
+- **How far to trust it** is yours to write: say what comes from data, what is guessed and what someone who does the job has checked. Leave a model tuned to match a published figure marked as tuned.
+- Viewers can always choose **Open the settings and run it myself** for the plain page. Leave the question empty to keep the plain page for everyone.
+- Not yet: the published (anyone-with-a-link) page does not use the question; it is for people you share the model with in Flow.
+
 **Current limits:**
 
 - Viewer runs are not saved anywhere — there is no shared record of what a viewer tried. Re-running is cheap, but results can't be revisited later.

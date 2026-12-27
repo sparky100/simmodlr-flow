@@ -286,6 +286,9 @@ describe("the published_models migration", () => {
     const WITHHELD = new Set([
       // Private to the owner.
       "notes", "exposedParams",
+      // The question page is for people the owner shares the model with in Flow;
+      // the published page does not use it yet.
+      "problem",
       // The registers — served through the gated `registers` key instead, so
       // the owner's "keep the provenance private" choice is honoured in the
       // model payload too.
