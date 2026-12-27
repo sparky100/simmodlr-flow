@@ -26,6 +26,7 @@ export type UsageRow = {
   cache_write_tokens: number;
   max_tokens: number | null;
   streamed: boolean;
+  key_source: "platform" | "own";
 };
 
 const KNOWN_APPS = new Set(["lens", "flow", "loop"]);
@@ -112,6 +113,7 @@ export function buildUsageRow(args: {
   maxTokens: number | null;
   streamed: boolean;
   usage: TokenUsage;
+  ownKey?: boolean;
 }): UsageRow {
   return {
     user_id: args.userId,
@@ -125,6 +127,7 @@ export function buildUsageRow(args: {
     cache_write_tokens: args.usage.cacheWriteTokens,
     max_tokens: args.maxTokens,
     streamed: args.streamed,
+    key_source: args.ownKey ? "own" : "platform",
   };
 }
 

@@ -1819,3 +1819,13 @@ export async function validateDbSchema() {
   }
 }
 
+
+/**
+ * AI usage of the shared llm-proxy over the last `days` days, one row per
+ * app, feature, model, key source and person. Requires admin role.
+ */
+export async function fetchLlmUsageReport(days = 30) {
+  const { data, error } = await supabase.rpc("get_llm_usage_report", { p_days: days });
+  if (error) throw error;
+  return /** @type {Record<string, any>[]} */ (data || []);
+}
