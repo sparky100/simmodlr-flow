@@ -1,6 +1,7 @@
 import { DOMParser } from "npm:linkedom@0.16.11";
 import { Readability } from "npm:@mozilla/readability@0.5.0";
 import { normaliseProviderStream, normaliseJsonPayload } from "./streamNormalizer.ts";
+import { buildUsageRow, createSseUsageCollector, recordUsage, usageFromPayload, type TokenUsage } from "./usage.ts";
 
 const DEFAULT_PROVIDER = "anthropic";
 const DEFAULT_MODEL = "claude-sonnet-4-6";
@@ -872,9 +873,33 @@ Deno.serve(async request => {
     );
   }
 
+  // Usage metering: token counts only, best effort, never changes the reply.
+  const logUsage = (usage: TokenUsage | null, streamed: boolean) => {
+    if (!usage) return;
+    const work = recordUsage(buildUsageRow({
+      userId: user.id, body, kind: proxyRequest.kind, feature: proxyRequest.feature, model: requestConfig.model,
+      maxTokens: proxyRequest.maxTokens, streamed, usage,
+    }));
+    (globalThis as any).EdgeRuntime?.waitUntil?.(work);
+  };
+
   const upstreamType = (upstream.headers.get("content-type") || "").toLowerCase();
   if (proxyRequest.stream && upstream.body && (!upstreamType || upstreamType.includes("text/event-stream"))) {
-    return new Response(normaliseProviderStream(upstream.body), {
+    // One copy goes to the caller as before; the other is only read for token counts.
+    const [toCaller, toMeter] = upstream.body.tee();
+    (async () => {
+      try {
+        const collector = createSseUsageCollector();
+        const reader = toMeter.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) collector.push(value);
+        }
+        logUsage(collector.result(), true);
+      } catch { /* metering never affects the reply */ }
+    })();
+    return new Response(normaliseProviderStream(toCaller), {
       status: upstream.status,
       headers: {
         ...CORS_HEADERS,
@@ -888,7 +913,9 @@ Deno.serve(async request => {
   try {
     const raw = await upstream.text();
     try {
-      normalizedPayload = normaliseJsonPayload(JSON.parse(raw));
+      const parsed = JSON.parse(raw);
+      try { logUsage(usageFromPayload(parsed), false); } catch { /* metering never affects the reply */ }
+      normalizedPayload = normaliseJsonPayload(parsed);
     } catch {
       normalizedPayload = normaliseJsonPayload(raw);
     }

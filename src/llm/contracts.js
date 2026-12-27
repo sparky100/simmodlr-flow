@@ -66,6 +66,7 @@ export function buildLlmRequest({
 
   return {
     version: LLM_CONTRACT_VERSION,
+    app: "flow",
     kind: task,
     ...(feature ? { feature } : {}),
     messages: normaliseMessages(messages),
