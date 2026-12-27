@@ -4,6 +4,7 @@ import { Btn, SH, InfoBox } from "./shared/components.jsx";
 import { fetchUserSettings, saveUserSettings } from "../db/models.js";
 import { useTheme, THEME_OPTIONS } from "./shared/ThemeContext.jsx";
 import { NumberInput } from "./shared/NumberInput.jsx";
+import AiKeyPanel from "./AiKeyPanel.jsx";
 
 const TABS = [
   { id: "execute", label: "Simulation" },
@@ -192,6 +193,7 @@ function UserSettingsPanel({ userId, plan, onClose, onThemeChange }) {
                   </span>
                 </label>
               </div>
+              <AiKeyPanel />
             </div>
           )}
 

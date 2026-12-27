@@ -23,6 +23,7 @@ import {
   isGenuineHelp, HELP_MAX_TOKENS, hasKnownHelpPrompt, sha256Hex,
 } from "./index.ts";
 import { HELP_PROMPT_HASHES } from "./helpPromptHashes.ts";
+import { checkKeyShape, validateAnthropicKey, saveUserKey, getUserKey, removeUserKey, ownKeyConfig, OWN_KEY_FALLBACK_MODEL } from "./userKeys.ts";
 import { normaliseJsonPayload, normaliseProviderStream } from "./streamNormalizer.ts";
 import {
   JSON_PAYLOAD_FIXTURES,
@@ -647,4 +648,59 @@ Deno.test("normalizeRequest: a request labelled help without a known prompt is a
     assertEquals(r.kind, "narrative");
     assertEquals(r.maxTokens, 8192);
   }
+});
+
+// ── Bring your own key ──
+
+const GOOD_KEY = "sk-ant-api03-" + "a".repeat(40);
+
+Deno.test("checkKeyShape: accepts an Anthropic-shaped key, trims it, refuses anything else", () => {
+  assertEquals(checkKeyShape("  " + GOOD_KEY + "\n"), { ok: true, key: GOOD_KEY });
+  for (const bad of ["", "   ", "sk-ant-short", "sk-proj-" + "a".repeat(40), "Bearer " + GOOD_KEY, GOOD_KEY + " extra", 5, null, undefined]) {
+    assertEquals(checkKeyShape(bad).ok, false);
+  }
+});
+
+Deno.test("validateAnthropicKey: ok, rejected, unavailable", async () => {
+  const mk = (status: number) => (() => Promise.resolve(new Response("{}", { status }))) as unknown as typeof fetch;
+  assertEquals(await validateAnthropicKey(GOOD_KEY, { fetchImpl: mk(200) }), "ok");
+  assertEquals(await validateAnthropicKey(GOOD_KEY, { fetchImpl: mk(401) }), "rejected");
+  assertEquals(await validateAnthropicKey(GOOD_KEY, { fetchImpl: mk(403) }), "rejected");
+  assertEquals(await validateAnthropicKey(GOOD_KEY, { fetchImpl: mk(529) }), "unavailable");
+  assertEquals(await validateAnthropicKey(GOOD_KEY, { fetchImpl: (() => Promise.reject(new Error("down"))) as unknown as typeof fetch }), "unavailable");
+});
+
+Deno.test("user key calls go to the service-role RPCs and the key is only sent to save", async () => {
+  const calls: { url: string; body: string; auth: string }[] = [];
+  const fetchImpl = ((url: string, init: RequestInit) => {
+    calls.push({ url, body: String(init.body), auth: String((init.headers as Record<string, string>).Authorization) });
+    return Promise.resolve(url.endsWith("get_user_llm_key") ? new Response(JSON.stringify(GOOD_KEY), { status: 200 }) : new Response(null, { status: 204 }));
+  }) as unknown as typeof fetch;
+  const deps = { fetchImpl, supabaseUrl: "https://x.supabase.co/", serviceRoleKey: "svc" };
+  assertEquals(await saveUserKey("u1", GOOD_KEY, deps), true);
+  assertEquals(await getUserKey("u1", deps), GOOD_KEY);
+  assertEquals(await removeUserKey("u1", deps), true);
+  assertEquals(calls.map(c => c.url), [
+    "https://x.supabase.co/rest/v1/rpc/save_user_llm_key",
+    "https://x.supabase.co/rest/v1/rpc/get_user_llm_key",
+    "https://x.supabase.co/rest/v1/rpc/remove_user_llm_key",
+  ]);
+  assertEquals(calls.every(c => c.auth === "Bearer svc"), true);
+  assertEquals(calls[1].body.includes("sk-ant"), false);
+  assertEquals(calls[2].body.includes("sk-ant"), false);
+});
+
+Deno.test("getUserKey: no key, an error, or no database config all give null", async () => {
+  const none = (() => Promise.resolve(new Response("null", { status: 200 }))) as unknown as typeof fetch;
+  const boom = (() => Promise.resolve(new Response("{}", { status: 500 }))) as unknown as typeof fetch;
+  assertEquals(await getUserKey("u", { fetchImpl: none, supabaseUrl: "https://x", serviceRoleKey: "k" }), null);
+  assertEquals(await getUserKey("u", { fetchImpl: boom, supabaseUrl: "https://x", serviceRoleKey: "k" }), null);
+  assertEquals(await getUserKey("u", { fetchImpl: none }), null);
+});
+
+Deno.test("ownKeyConfig: uses the user's key, keeps an Anthropic model, replaces another provider's model", () => {
+  const a = ownKeyConfig({ provider: "anthropic", model: "claude-haiku-5-5", apiKey: "platform", temperature: 0.3 }, GOOD_KEY);
+  assertEquals([a.provider, a.model, a.apiKey, a.temperature], ["anthropic", "claude-haiku-5-5", GOOD_KEY, 0.3]);
+  const z = ownKeyConfig({ provider: "zen", model: "glm-4.6", apiKey: "platform" }, GOOD_KEY);
+  assertEquals([z.provider, z.model, z.apiKey], ["anthropic", OWN_KEY_FALLBACK_MODEL, GOOD_KEY]);
 });
