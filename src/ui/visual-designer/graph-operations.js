@@ -177,6 +177,15 @@ function applyToQueue(model, patternId, queue) {
     if ((model.cEvents || []).some(c => new RegExp(`BATCH\\(\\s*${esc}\\s*,`, "i").test(effectParts(c.effect).join(";")))) {
       return { unchanged: `${label} already forms batches.` };
     }
+    // The counter below only sees ARRIVE and RELEASE. Anything else that puts customers into this queue
+    // would wait for a batch that never forms, so in that case leave the queue alone and say why.
+    const otherRoute = (model.bEvents || []).some(e => (e.probabilisticRouting || []).some(r => r.queueName === label))
+      || (model.queues || []).some(q => q.id !== queue.id && q.overflowDestination === label)
+      || [...(model.bEvents || []), ...(model.cEvents || [])].some(e =>
+        new RegExp(`(SPLIT|JOIN|MATCH|TRANSPORT|COSEIZE)\\([^)]*${esc}`, "i").test(effectParts(e.effect).join(";")));
+    if (otherRoute) {
+      return { unchanged: `${label} was not changed: customers also reach it by a route that batching can't count yet (random routing, overflow, split or join), so they would wait for a batch that never forms. Add batching by hand, or use the pattern on a queue fed only by arrivals.` };
+    }
     // A counter of items not yet in a batch, so the service takes whole batches only.
     const counter = itemsWaitingName(model, label);
     const allIds = new Set([...(model.cEvents || []), ...(model.bEvents || []), ...(model.queues || []), ...(model.entityTypes || []), ...(model.stateVariables || [])].map(item => item.id || item.name));
@@ -194,7 +203,7 @@ function applyToQueue(model, patternId, queue) {
           condition: `${counter} >= 5`, effect: [`BATCH(${label}, 5)`, `SET(${counter}, ${counter} - 5)`], cSchedules: [],
         }, ...cEvents],
       },
-      note: `${label} now waits for 5, then they are served together.`,
+      note: `${label} now waits for 5, then they are served together. To make that work I added a counter (${counter}), a "Form ${label} Batch" step, and changed the start condition of the service that serves ${label} so it takes whole batches only.`,
     };
   }
   return null;

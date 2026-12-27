@@ -95,4 +95,14 @@ describe("Add pattern rule", () => {
     expect(m.cEvents.find(c => String(c.effect).startsWith("ASSIGN")).condition).toContain(`> ${counter}`);
     expect(validateModel(m).errors).toEqual([]);
   });
+
+  test("batching in place says what it added, and leaves a queue alone if another route feeds it", () => {
+    const r = addVisualPattern(base, "batching", { anchorNodes: [queue] });
+    expect(r.message).toMatch(/added a counter/);
+    const routed = { ...base, bEvents: base.bEvents.map((e, i) => i === 1 ? { ...e, probabilisticRouting: [{ probability: 1, queueName: base.queues[0].name }] } : e) };
+    const blocked = addVisualPattern(routed, "batching", { anchorNodes: [queue] });
+    expect(blocked.model).toBe(routed);
+    expect(blocked.appliedToSelection).toBe(true);
+    expect(blocked.message).toMatch(/was not changed/);
+  });
 });
