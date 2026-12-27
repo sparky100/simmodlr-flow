@@ -396,3 +396,54 @@ describe("computeEstimateAccuracy", () => {
     expect(accuracy.entitiesActual).toBe(5);
   });
 });
+
+describe("weekly arrival patterns and co-seize hand-offs", () => {
+  // Rate 6 an hour all week, so a 3 day run expects 6 * 72 = 432 arrivals.
+  const weeklyModel = (capacity) => ({
+    timeUnit: "minutes",
+    epoch: "2026-01-05T00:00:00",
+    entityTypes: [{ id: "p", name: "Patient", role: "customer", count: 0 }],
+    bEvents: [{
+      id: "b_arrive", name: "Arrive", scheduledTime: "0", effect: ["ARRIVE(Patient, Q)"],
+      schedules: [{
+        eventId: "b_arrive", dist: "SchedulePattern",
+        distParams: {
+          schedulePattern: {
+            type: "weekly", mode: "absolute", defaultCapacity: 0,
+            periods: [1, 2, 3, 4, 5, 6, 7].map(dayOfWeek => ({ dayOfWeek, start: "00:00", end: "23:59", capacity })),
+          },
+        },
+      }],
+    }],
+    cEvents: [],
+  });
+
+  it("counts arrivals from a weekly arrival pattern instead of one", () => {
+    const estimate = estimateRunComplexity(weeklyModel(6), { maxSimTime: 3 * 1440 });
+    expect(estimate.expectedEntities).toBeGreaterThan(400);
+    expect(estimate.expectedEntities).toBeLessThan(470);
+  });
+
+  it("weights busy hours by their rate, not by the average gap", () => {
+    const quiet = estimateRunComplexity(weeklyModel(1), { maxSimTime: 1440 }).expectedEntities;
+    const busy = estimateRunComplexity(weeklyModel(10), { maxSimTime: 1440 }).expectedEntities;
+    expect(busy).toBeGreaterThan(quiet * 8);
+  });
+
+  it("follows the next queue named after the released types in RELEASE_COSEIZED", () => {
+    const model = {
+      entityTypes: [{ id: "p", name: "Patient", role: "customer", count: 0 }],
+      bEvents: [
+        { id: "b_arrive", name: "Arrive", scheduledTime: "0", effect: ["ARRIVE(Patient, A)"], schedules: [{ eventId: "b_arrive", dist: "Fixed", distParams: { value: "10" } }] },
+        { id: "b_a_done", name: "A done", scheduledTime: "9999", effect: ["RELEASE_COSEIZED([Nurse], B)"], schedules: [] },
+        { id: "b_b_done", name: "B done", scheduledTime: "9999", effect: ["COMPLETE()"], schedules: [] },
+      ],
+      cEvents: [
+        { id: "c_a", name: "A", effect: ["COSEIZE(A, Bay, Nurse)"], cSchedules: [{ eventId: "b_a_done", dist: "Fixed", distParams: { value: "5" } }] },
+        { id: "c_b", name: "B", effect: ["ASSIGN(B, Doctor)"], cSchedules: [{ eventId: "b_b_done", dist: "Fixed", distParams: { value: "5" } }] },
+      ],
+    };
+    const estimate = estimateRunComplexity(model, { maxSimTime: 1000 });
+    expect(estimate.meanStageVisitsPerEntity).toBe(2);
+  });
+});
