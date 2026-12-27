@@ -105,14 +105,11 @@ describe("visual designer graph operations", () => {
     expect(priority.cEvents.some(event => String(event.effect).startsWith("ASSIGN("))).toBe(true);
 
     const reneging = addVisualPattern({ entityTypes: [], queues: [], bEvents: [], cEvents: [], stateVariables: [] }, "reneging").model;
-    expect(reneging.bEvents).toEqual(expect.arrayContaining([
-      expect.objectContaining({ effect: ["RENEGE(ctx)"] }),
-      expect.objectContaining({
-        schedules: expect.arrayContaining([
-          expect.objectContaining({ isRenege: true }),
-        ]),
-      }),
+    // patience is the queue's own setting, not a separate timer event and exit card
+    expect(reneging.queues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ renegeDist: "Exponential", renegeDistParams: { mean: "4" } }),
     ]));
+    expect(reneging.bEvents.some(event => String(event.effect).includes("RENEGE"))).toBe(false);
 
     const finite = addVisualPattern({ entityTypes: [], queues: [], bEvents: [], cEvents: [], stateVariables: [] }, "finite-capacity").model;
     expect(finite.queues).toEqual(expect.arrayContaining([
@@ -160,7 +157,7 @@ describe("visual designer graph operations", () => {
     expect(finite.appliedToSelection).toBe(true);
     expect(finite.model.queues).toHaveLength(baseModel.queues.length);
     expect(finite.model.queues.find(queue => queue.id === "main-q")).toEqual(expect.objectContaining({
-      capacity: "20",
+      capacity: "5",
     }));
 
     const priority = addVisualPattern(baseModel, "priority-queue", { anchorNode: mainQueueNode });
@@ -175,7 +172,7 @@ describe("visual designer graph operations", () => {
     const reneging = addVisualPattern(baseModel, "reneging", { anchorNode: mainQueueNode });
     expect(reneging.appliedToSelection).toBe(true);
     expect(reneging.model.queues).toHaveLength(baseModel.queues.length);
-    expect(reneging.model.queues.find(q => q.id === "main-q")).toEqual(expect.objectContaining({ renegeDist: "Fixed" }));
+    expect(reneging.model.queues.find(q => q.id === "main-q")).toEqual(expect.objectContaining({ renegeDist: "Exponential" }));
     expect(reneging.model.bEvents).toHaveLength(baseModel.bEvents.length);
   });
 

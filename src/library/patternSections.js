@@ -89,13 +89,12 @@ const RENEGING = component(
   "Customers who wait too long give up and leave",
   "#D9534F",
   {
-    queues: [queue("pat_rn_queue", "Waiting Queue")],
+    // Patience is the queue's own setting (ADR-017), the same one the pattern sets in place on a selected queue.
+    queues: [queue("pat_rn_queue", "Waiting Queue", { renegeDist: "Exponential", renegeDistParams: { mean: "4" } })],
     entityTypes: [server("pat_rn_server", "Server")],
     bEvents: [
-      arrivals("pat_rn_arrive", "Customer Arrival", "ARRIVE(Customer, Waiting Queue)", exp(2.5),
-        [{ eventId: "pat_rn_renege", ...exp(4), isRenege: true }]),
+      arrivals("pat_rn_arrive", "Customer Arrival", "ARRIVE(Customer, Waiting Queue)", exp(2.5)),
       later("pat_rn_done", "Service Complete", "COMPLETE()"),
-      later("pat_rn_renege", "Abandonment Timer", "RENEGE(ctx)"),
     ],
     cEvents: [when("pat_rn_serve", "Service", 1, "queue(Waiting Queue).length > 0 AND idle(Server).count > 0", "ASSIGN(Waiting Queue, Server)", "pat_rn_done", exp(2))],
   },

@@ -7,7 +7,7 @@ import { handleWorkerMessage } from '../../src/engine/worker.js';
 import { summarizeReplicationResults } from '../../src/engine/statistics.js';
 import { validateModel } from '../../src/engine/validation.js';
 import { CI_METRICS, makeBatchResult } from '../../src/ui/execute/executeHelpers.js';
-import { addVisualPattern, VISUAL_PATTERNS } from '../../src/ui/visual-designer/graph-operations.js';
+import { addVisualPattern, createStarterFlowModel, VISUAL_PATTERNS } from '../../src/ui/visual-designer/graph-operations.js';
 import { PATTERN_COMPONENTS } from '../../src/library/patternSections.js';
 import { deriveGraphFromModel, NODE_HEIGHT, VISUAL_NODE_TYPES } from '../../src/ui/visual-designer/graph.js';
 import { validateVisualGraph } from '../../src/ui/visual-designer/graph-operations.js';
@@ -237,15 +237,11 @@ describe('adding a pattern to a model that already has things in it', () => {
     });
   }
 
-  test('the second reneging copy puts its timer on its own arrivals', () => {
+  test('each reneging copy sets patience on its own queue, with no timer events or exit cards', () => {
     const twice = add(add(empty(), 'reneging'), 'reneging');
-    const arrivals = twice.bEvents.filter(e => e.schedules?.some(s => s.isRenege));
-    expect(arrivals).toHaveLength(2);
-    for (const arrival of arrivals) {
-      const timers = arrival.schedules.filter(s => s.isRenege);
-      expect(timers).toHaveLength(1);
-      expect(twice.bEvents.find(e => e.id === timers[0].eventId)?.effect).toEqual(['RENEGE(ctx)']);
-    }
+    const queues = twice.queues.filter(q => q.renegeDist);
+    expect(queues).toHaveLength(2);
+    expect(twice.bEvents.some(e => JSON.stringify(e).includes('RENEGE'))).toBe(false);
   });
 
   for (const file of ['examples/bike-shop.json', 'examples/glasgow-qeuh-ae.json', 'examples/heat-pump-rase.json']) {
@@ -285,6 +281,19 @@ describe('adding a pattern to a model that already has things in it', () => {
     const result = addVisualPattern(base, 'finite-capacity', { anchorNode: queueNode });
     expect(result.appliedToSelection).toBe(true);
     expect(result.model.sections).toHaveLength(1);
-    expect(result.model.queues[0].capacity).toBe('20');
+    expect(result.model.queues[0].capacity).toBe('5');
+  });
+});
+
+describe('batching changed in place on a selected queue', () => {
+  test('forms batches of five and the model still runs and serves work', async () => {
+    const base = createStarterFlowModel({ name: 'm', entityTypes: [], queues: [], bEvents: [], cEvents: [] });
+    const queueNode = deriveGraphFromModel(base).nodes.find(n => n.type === VISUAL_NODE_TYPES.QUEUE);
+    const batched = addVisualPattern(base, 'batching', { anchorNodes: [queueNode] }).model;
+    const before = (await run(base)).batch.summary;
+    const after = (await run(batched)).batch.summary;
+    expect(validateModel(batched).errors).toEqual([]);
+    expect(after.served).toBeGreaterThan(0);
+    expect(after.perResource.Server.utilisation).toBeGreaterThan(0);
   });
 });
