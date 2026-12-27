@@ -12,4 +12,8 @@ export const HELP_PROMPT_HASHES: Record<string, string> = {
   "87d8b14fe67537c547b67961615236a88499fc1fdf6726524746ece73e3f7040": "flow",
   "804d85381aedd720a1a66d5b8467f5611a2ec20e0fff9d3168b8879283963042": "loop",
   "d13cbd66d82f1ecf5a4a693f8fb2d4e9ca9d5aa823b7835a70022bb287099aeb": "lens",
+  // After the "Using your own AI key" paragraph was added to each guide (Loop PR 601, Lens PR 298).
+  // The two above stay while builds that still send them are live.
+  "16610bc0a7ac09ecce56a5d67da34d8c51dd851a877bff8012f539aff0347652": "loop",
+  "3dac72054c2e2734d0cea0bf95ae0cb09542e4c8f6f54e1cce6f9b0bedd990bb": "lens",
 };
