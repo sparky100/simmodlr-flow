@@ -21,7 +21,7 @@ const DistanceRegistryEditor = ({ distances, queues = [], onChange }) => {
         </div>
         <Btn variant="primary" onClick={add}>+ Add Distance</Btn>
       </div>
-      <InfoBox color={C.accent}>
+      <InfoBox help color={C.accent}>
         A distance is an <strong style={{ color: C.accent }}>undirected</strong> entry between two queues —
         one entry covers travel in either direction. Used by a C-event's schedule when its delay
         distribution is set to <strong style={{ color: C.accent }}>Distance</strong>: duration = distance ÷

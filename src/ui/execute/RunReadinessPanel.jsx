@@ -1,5 +1,6 @@
 // Moved verbatim out of execute/index.jsx (max-lines ratchet, expert review C-11).
 import { Btn, Tag } from "../shared/components.jsx";
+import { useViewport } from "../shared/hooks.js";
 import { useTheme } from "../shared/ThemeContext.jsx";
 import { formatEstimate } from "./runHelpers.js";
 
@@ -8,6 +9,7 @@ import { formatEstimate } from "./runHelpers.js";
  * ExecutePanel so they survive the strip being hidden during a run. */
 export function RunReadinessPanel({ runAdmission, complexityEstimate, runLabel, lastRunEstimateAccuracy, readinessExpanded, setReadinessExpanded, showEstimate, setShowEstimate }) {
   const { C, FONT } = useTheme();
+  const { isMobile } = useViewport();
   const hasAdmissionErrors = runAdmission.hardErrors.length > 0;
   const estimateHasActionableContent = runAdmission.warnings.length > 0 || runAdmission.confirmations.length > 0;
   const effectiveShowEstimate = showEstimate != null ? showEstimate : estimateHasActionableContent;
@@ -40,7 +42,7 @@ export function RunReadinessPanel({ runAdmission, complexityEstimate, runLabel, 
         background: C.panel,
         border: `1px solid ${readinessBorder}`,
         borderRadius: 8,
-        padding: 12,
+        padding: isMobile ? "6px 8px" : 12,
         display: "flex",
         flexDirection: "column",
         gap: 10,
@@ -68,7 +70,7 @@ export function RunReadinessPanel({ runAdmission, complexityEstimate, runLabel, 
               {readinessAdvisoryCount} advisor{readinessAdvisoryCount === 1 ? "y" : "ies"}
             </span>
           )}
-          {readinessDigestParts.length > 0 && (
+          {readinessDigestParts.length > 0 && !isMobile && (
             <span style={{ fontSize: 11, color: C.muted, fontFamily: FONT, whiteSpace: "nowrap" }}>
               {readinessDigestParts.join(" · ")}
             </span>

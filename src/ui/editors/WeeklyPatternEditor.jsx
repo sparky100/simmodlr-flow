@@ -310,7 +310,7 @@ const WeeklyPatternEditor = ({ pattern, onChange, epoch, disabled }) => {
           </div>
         </div>
       )}
-      <InfoBox color={C.server}>
+      <InfoBox help color={C.server}>
         {mode === "multiplier"
           ? <>Define your weekly capacity pattern as multipliers (0–100%). The actual capacity is calculated as <strong>base capacity × multiplier</strong>. For example, with base capacity 6 and a multiplier of 0.67, you get 4 staff. <strong>Requires a Real-world start date (Epoch)</strong> in experiment settings to align days of the week.</>
           : <>Define your weekly capacity pattern. Selected cells become shift periods. <strong>Requires a Real-world start date (Epoch)</strong> in experiment settings to align days of the week.</>

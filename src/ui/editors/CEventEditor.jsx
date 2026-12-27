@@ -5,6 +5,7 @@ import { ConditionBuilder, buildConditionStr } from "./ConditionBuilder.jsx";
 import { EntityFilterBuilder } from "./EntityFilterBuilder.jsx";
 import { EffectPicker, assignOptions, displayEventName, SectionFilterTabs, filterBySection, reorderCEventByPriority } from "./helpers.jsx";
 import { useTheme } from "../shared/ThemeContext.jsx";
+import { useViewport } from "../shared/hooks.js";
 import { summarizeBEventEffect } from "../../model/effectSummary.js";
 import { conditionLabel } from "../../model/conditionFormat.js";
 
@@ -12,6 +13,7 @@ const SANS = "Inter,'Segoe UI',Arial,sans-serif";
 
 const CEventEditor=({events, onChange, bEvents=[], entityTypes=[], stateVariables=[], queues=[], sections=[], containerTypes=[], errorFilter=null, onClearErrorFilter, onCreateBEvent, focusCEventId=null, onFocusHandled, onGoToBEvent, skills=[], epoch, timeUnit})=>{
   const { C, FONT } = useTheme();
+  const { isMobile } = useViewport();
   const [filterText,setFilterText]=useState("");
   const [expandedIds,setExpandedIds]=useState(new Set());
   const [activeSectionIds,setActiveSectionIds]=useState([]);
@@ -129,9 +131,9 @@ const CEventEditor=({events, onChange, bEvents=[], entityTypes=[], stateVariable
       </div>
       <SectionFilterTabs sections={sections} activeIds={activeSectionIds} onToggle={setActiveSectionIds}/>
       {events.length>1&&(
-        <div style={{display:"flex",gap:8,alignItems:"center"}}>
+        <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
           <input value={filterText} onChange={e=>setFilterText(e.target.value)} placeholder="Filter by name…"
-            style={{flex:1,background:"transparent",border:`1px solid ${C.border}`,borderRadius:4,color:C.text,fontFamily:FONT,fontSize:11,padding:"5px 8px"}}/>
+            style={{flex:1,minWidth:90,background:"transparent",border:`1px solid ${C.border}`,borderRadius:4,color:C.text,fontFamily:FONT,fontSize:11,padding:"5px 8px"}}/>
           {filteredEventIds&&(
             <div style={{display:"flex",alignItems:"center",gap:4,background:`${C.amber}26`,border:`1px solid ${C.amber}80`,borderRadius:4,padding:"3px 8px",color:C.amber,fontSize:11,fontFamily:FONT,whiteSpace:"nowrap"}}>
               Filtered by error
@@ -142,7 +144,7 @@ const CEventEditor=({events, onChange, bEvents=[], entityTypes=[], stateVariable
           <Btn small variant="ghost" onClick={collapseAll}>Collapse all</Btn>
         </div>
       )}
-      <InfoBox color={C.cEvent}>
+      <InfoBox help color={C.cEvent}>
         A C-event fires the moment its condition becomes true — e.g. "a customer is waiting and a server is free." That's how an{" "}
         <strong style={{color:C.cEvent}}>activity starts</strong>: the waiting entity is automatically matched to the idle resource.{" "}
         To know when that activity <strong style={{color:C.green}}>finishes</strong>, schedule a completion event below — pick the B-event and how long the activity takes.
@@ -184,13 +186,13 @@ const CEventEditor=({events, onChange, bEvents=[], entityTypes=[], stateVariable
             onDragEnd={()=>{dragIdx.current=null;setDragOverIdx(null);}}>
 
             {/* Header row */}
-            <div style={{display:"flex",gap:8,alignItems:"center"}}>
+            <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:isMobile?"wrap":undefined}}>
               <button onClick={()=>toggleExpand(ev.id)}
                 style={{background:"none",border:"none",cursor:"pointer",padding:"2px 3px",color:isExpanded?C.cEvent:C.muted,fontFamily:FONT,fontSize:11,lineHeight:1,flexShrink:0}}
                 aria-label={isExpanded?"Collapse":"Expand"}>{isExpanded?"▾":"▸"}</button>
               {/* Priority — numeric entry (works even while filtered) + drag grip (drag needs the unfiltered list) */}
               <div style={{display:'flex',alignItems:'center',gap:3,flexShrink:0}}>
-                {!lcFilter&&(
+                {!lcFilter&&!isMobile&&(
                   <div
                     draggable="true"
                     onDragStart={e=>{dragIdx.current=i;e.dataTransfer.effectAllowed='move';}}
@@ -220,11 +222,11 @@ const CEventEditor=({events, onChange, bEvents=[], entityTypes=[], stateVariable
               <Tag label="C-event" color={C.cEvent}/>
               <CommitInput value={ev.name} onCommit={value=>commitName(i,value)}
                 placeholder="Event name"
-                style={{flex:1,background:"transparent",border:`1px solid ${C.border}`,
+                style={{flex:isMobile?"1 1 150px":1,minWidth:0,background:"transparent",border:`1px solid ${C.border}`,
                 borderRadius:4,color:C.text,fontFamily:FONT,fontSize:12,
                 padding:"5px 8px"}}/>
               {!isExpanded&&(
-                <span style={{fontSize:10,color:C.muted,fontFamily:FONT,background:`${C.cEvent}18`,borderRadius:3,padding:"2px 6px",maxWidth:160,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{condSummary}</span>
+                <span style={{fontSize:10,color:C.muted,fontFamily:FONT,background:`${C.cEvent}18`,borderRadius:3,padding:"2px 6px",maxWidth:isMobile?undefined:160,flex:isMobile?"1 1 0":undefined,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{condSummary}</span>
               )}
               <Btn small variant="danger" ariaLabel={`Remove C-event ${ev.name || i + 1}`} onClick={()=>rem(i)}>✕</Btn>
             </div>
@@ -313,7 +315,7 @@ const CEventEditor=({events, onChange, bEvents=[], entityTypes=[], stateVariable
                           <span style={{fontSize:10,color:C.muted,fontFamily:FONT,minWidth:80}}>Source queue:</span>
                           <select value={delayQueue}
                             onChange={e=>setDelayQueue(e.target.value)}
-                            style={{flex:1,background:C.bg,border:`1px solid ${C.amber}55`,borderRadius:4,
+                            style={{flex:1,minWidth:0,background:C.bg,border:`1px solid ${C.amber}55`,borderRadius:4,
                               color:delayQueue?C.amber:C.muted,fontFamily:FONT,fontSize:12,padding:"5px 8px"}}>
                             <option value="">— select queue to draw from —</option>
                             {(queues||[]).map(q=>(
@@ -413,7 +415,7 @@ const CEventEditor=({events, onChange, bEvents=[], entityTypes=[], stateVariable
                             if(v==="__new__"){startCreateBEvent(i,j);return;}
                             updSched(i,j,{eventId:v});
                           }}
-                            style={{flex:1,background:C.bg,border:`1px solid ${C.bEvent}55`,borderRadius:4,
+                            style={{flex:1,minWidth:0,background:C.bg,border:`1px solid ${C.bEvent}55`,borderRadius:4,
                             color:C.bEvent,fontFamily:FONT,fontSize:12,padding:"5px 8px"}}>
                             <option value="">— select B-event to schedule —</option>
                             {onCreateBEvent&&<option value="__new__">+ Create new B-event…</option>}

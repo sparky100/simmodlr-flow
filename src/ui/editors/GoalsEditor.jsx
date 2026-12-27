@@ -163,7 +163,7 @@ export function GoalsEditor({ goals = [], onChange, queues = [], entityTypes = [
         </div>
         <Btn variant="primary" onClick={add}>+ Add Goal</Btn>
       </div>
-      <InfoBox color={C.purple}>
+      <InfoBox help color={C.purple}>
         Set target KPIs for your model. The AI analysis panel will compare simulation results against
         these targets when generating insights. Time metrics support percentile operators (e.g. p90 {"<"} 10 means
         the 90th percentile is below the target).

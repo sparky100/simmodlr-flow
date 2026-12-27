@@ -17,7 +17,7 @@ const StateVarEditor=({vars,onChange})=>{
         </div>
         <Btn variant="primary" onClick={add}>+ Add Data Item</Btn>
       </div>
-      <InfoBox color={C.purple}>
+      <InfoBox help color={C.purple}>
         Use model data for counters, gates, and values that change during a run.{" "}
         <strong style={{color:C.purple}}>Available live measures:</strong>{" "}
         <code>queue(Type).length</code> · <code>idle(Type).count</code> · <code>busy(Type).count</code> ·{" "}

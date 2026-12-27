@@ -204,9 +204,9 @@ const EntityTypeEditor=({types,sections=[],stateVariables=[],queues=[],epoch=nul
       </div>
       <SectionFilterTabs sections={sections} activeIds={activeSectionIds} onToggle={setActiveSectionIds}/>
       {types.length>1&&(
-        <div style={{display:"flex",gap:8,alignItems:"center"}}>
+        <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
           <input value={filterText} onChange={e=>setFilterText(e.target.value)} placeholder="Filter by name…"
-            style={{flex:1,background:"transparent",border:`1px solid ${C.border}`,borderRadius:4,color:C.text,fontFamily:FONT,fontSize:11,padding:"5px 8px"}}/>
+            style={{flex:1,minWidth:90,background:"transparent",border:`1px solid ${C.border}`,borderRadius:4,color:C.text,fontFamily:FONT,fontSize:11,padding:"5px 8px"}}/>
           {filteredEntityTypeIds&&(
             <div style={{display:"flex",alignItems:"center",gap:4,background:`${C.amber}26`,border:`1px solid ${C.amber}80`,borderRadius:4,padding:"3px 8px",color:C.amber,fontSize:11,fontFamily:FONT,whiteSpace:"nowrap"}}>
               Filtered by error
@@ -217,7 +217,7 @@ const EntityTypeEditor=({types,sections=[],stateVariables=[],queues=[],epoch=nul
           <Btn small variant="ghost" onClick={collapseAll}>Collapse all</Btn>
         </div>
       )}
-      <InfoBox color={C.server}>
+      <InfoBox help color={C.server}>
         <strong style={{color:C.server}}>Arriving entity</strong> types are the things that join queues.{" "}
         <strong style={{color:C.server}}>Resource</strong> types are pre-created at t=0 with the given <em>count</em>.{" "}
         You can use resource properties in rules and timing decisions.{" "}

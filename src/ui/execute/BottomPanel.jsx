@@ -7,6 +7,7 @@ import { Tag, PhaseTag } from "../shared/components.jsx";
 import { QueueDepthTimePlot, QueueWaitTimePlot, QueueHistogram, ContainerLevelTimePlot } from "./SweepViews.jsx";
 import { formatSimWallTime } from "../../engine/clockUtils.js";
 import { useTheme } from "../shared/ThemeContext.jsx";
+import { useViewport } from "../shared/hooks.js";
 import { ActivityDetail } from "./NodeDetailSidebar.jsx";
 import { CollapsibleSection } from "../shared/CollapsibleSection.jsx";
 
@@ -1354,6 +1355,7 @@ function StateVariablesTab({ snap, model, stateChanges = [] }) {
 
 export function BottomPanel({ log, snap, model, hasResults = false, selectedNodeLabel, onClearFilter, selectedEntityId, onEntitySelect, entityFocusRequest = 0, onNodeSelect, timeSeries, waitDist, stateChanges = [] }) {
   const { C, FONT } = useTheme();
+  const { isMobile } = useViewport();
   const [activeTab, setActiveTab] = useState(() => {
     try { const t = localStorage.getItem("des.bottomPanel.tab"); return TABS.some(tab => tab.id === t) ? t : "log"; } catch { return "log"; }
   });
@@ -1455,6 +1457,12 @@ export function BottomPanel({ log, snap, model, hasResults = false, selectedNode
     padding: "3px 8px",
   };
 
+  const chooseTab = id => {
+    setActiveTab(id);
+    setCollapsed(false);
+    try { localStorage.setItem("des.bottomPanel.tab", id); localStorage.setItem("des.bottomPanel.collapsed", "0"); } catch { /* storage unavailable (private mode) — non-critical */ }
+  };
+
   const resolvedBodyHeight = maximized
     ? PANEL_MAXIMIZED_HEIGHT
     : `${Math.max(bodyHeight, activeTab === "stagekpis" ? STAGE_KPI_BODY_MIN_HEIGHT : bodyHeight)}px`;
@@ -1475,6 +1483,12 @@ export function BottomPanel({ log, snap, model, hasResults = false, selectedNode
         flexWrap: "wrap",
         rowGap: 4,
       }}>
+        {isMobile ? (
+          <select aria-label="Run details" data-tap="" value={activeTab} onChange={e => chooseTab(e.target.value)}
+            style={{ flex: "1 1 auto", minWidth: 0, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 6, color: C.text, fontFamily: FONT, fontSize: 13, fontWeight: 700, padding: "0 8px" }}>
+            {TABS.filter(tab => !tab.disabled).map(tab => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
+          </select>
+        ) : (
         <div role="tablist" aria-label="Bottom panel tabs"
           style={{ display: "flex", background: C.bg, borderRadius: 5, padding: 2, gap: 1, flexWrap: "wrap" }}>
           {TABS.map(tab => (
@@ -1485,13 +1499,14 @@ export function BottomPanel({ log, snap, model, hasResults = false, selectedNode
               aria-selected={activeTab === tab.id}
               aria-disabled={tab.disabled}
               disabled={tab.disabled}
-              onClick={() => { if (!tab.disabled) { setActiveTab(tab.id); setCollapsed(false); try { localStorage.setItem("des.bottomPanel.tab", tab.id); localStorage.setItem("des.bottomPanel.collapsed", "0"); } catch { /* storage unavailable (private mode) — non-critical */ } } }}
+              onClick={() => { if (!tab.disabled) { chooseTab(tab.id); } }}
               style={{ ...tabBtnStyle(tab.id), opacity: tab.disabled ? 0.4 : 1, cursor: tab.disabled ? "not-allowed" : "pointer" }}
             >
               {tab.label}
             </button>
           ))}
         </div>
+        )}
         <div style={{ flex: 1 }} />
         <button
           aria-label={collapsed ? "Expand details panel" : "Collapse details panel"}

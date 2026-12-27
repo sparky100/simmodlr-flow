@@ -5,6 +5,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const PORT = Number(process.env.E2E_PORT || 4173);
 const BASE_URL = process.env.E2E_BASE_URL || `http://localhost:${PORT}`;
+const PHONE_SPECS = "**/*.phone.spec.js";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -26,12 +27,25 @@ export default defineConfig({
     navigationTimeout: 30_000,
   },
   projects: [
+    // Phones run only the *.phone.spec.js layout check.
+    {
+      name: "phone-412",
+      testMatch: PHONE_SPECS,
+      use: { ...devices["Pixel 7"] },
+    },
+    {
+      name: "phone-360",
+      testMatch: PHONE_SPECS,
+      use: { ...devices["Galaxy S8"] },
+    },
     {
       name: "desktop-1440",
+      testIgnore: PHONE_SPECS,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
     },
     {
       name: "tablet-1024",
+      testIgnore: PHONE_SPECS,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1024, height: 768 } },
     },
   ],

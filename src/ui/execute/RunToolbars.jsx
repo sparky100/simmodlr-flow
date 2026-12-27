@@ -66,9 +66,83 @@ function LiveFlagsButton({ liveFlags }) {
   );
 }
 
-/** Toolbar shown while a run is in progress: step, auto run, speed, live warnings, cancel. */
-export function RunningToolbar({ doStep, mode, runBusy, autoRunning, toggleAuto, hasValidationErrors, speedMultiplier, setSpeedMultiplier, liveFlags, onCancel, batchActive, cancelBatch, batchStatus, singleRunActive, cancelSingleRun, singleRunStatus, settings, pauseControl = null }) {
+/** Height kept clear under the Run page so the phone bar never covers content. */
+export const PHONE_RUN_BAR_SPACE = 64;
+
+/** Phone: the actions used all the time, fixed to the bottom of the screen, with
+ * everything else in a "Controls" sheet. `actions` are items that finish with the
+ * sheet (they move or change the page behind it); `controls` keep it open. */
+function PhoneRunBar({ primary, actions = null, controls, settings }) {
   const { C, FONT } = useTheme();
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef(null);
+  const close = useCallback(() => setOpen(false), []);
+  const row = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" };
+  return (
+    <div role="toolbar" aria-label="Run controls" style={{
+      position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 50, background: C.surface, borderTop: `1px solid ${C.border}`,
+      display: "flex", justifyContent: "space-between", gap: 6, padding: "6px 8px calc(6px + env(safe-area-inset-bottom))",
+    }}>
+      {primary}
+      <div ref={anchorRef}>
+        <Btn variant="ghost" ariaLabel="More run controls" onClick={() => setOpen(true)} style={{ minWidth: 44, justifyContent: "center" }}>•••</Btn>
+      </div>
+      <ResponsivePanel open={open} onClose={close} anchorRef={anchorRef} title="Run controls" testId="phone-run-controls">
+        <div style={{ fontSize: 11, color: C.muted, fontFamily: FONT, overflowWrap: "anywhere" }}>{runSettingsText(settings)}</div>
+        <div style={row}>{controls}</div>
+        {actions && <div style={row} onClick={close}>{actions}</div>}
+      </ResponsivePanel>
+    </div>
+  );
+}
+
+/** Toolbar shown before a run starts. ExecutePanel builds the controls; this places them. */
+export function IdleToolbar({ phone, settings, status, check, reset, step, auto, speed, pause, batch, viewResults, exportMenu, cancels, overrides, setup }) {
+  const { C, FONT } = useTheme();
+  if (phone) {
+    const showSetup = () => requestAnimationFrame(() => {
+      document.querySelector("[data-run-setup]")?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    });
+    return (
+      <PhoneRunBar settings={settings}
+        primary={<>{auto}{batch}{step}{cancels}</>}
+        controls={<>{overrides}{pause}{exportMenu}{speed}</>}
+        actions={<><span onClick={showSetup}>{setup}</span>{reset}{check}{status}{viewResults}</>} />
+    );
+  }
+  return (
+    <div style={{ background: C.cardBg, border: `1px solid ${C.border}`, borderRadius: 8, padding: 14, display: "flex", gap: 10, rowGap: 10, alignItems: "center", flexWrap: "wrap" }}>
+      {status}{check}{reset}{step}{auto}{speed}{pause}{batch}{viewResults}{exportMenu}{cancels}
+      <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
+        <span style={{ fontSize: 11, color: C.muted, fontFamily: FONT, overflowWrap: "anywhere", minWidth: 0 }}>
+          {runSettingsText(settings)}
+        </span>
+        {overrides}
+        {setup}
+      </div>
+    </div>
+  );
+}
+
+/** Toolbar shown while a run is in progress: step, auto run, speed, live warnings, cancel. */
+export function RunningToolbar({ doStep, mode, runBusy, autoRunning, toggleAuto, hasValidationErrors, speedMultiplier, setSpeedMultiplier, liveFlags, onCancel, batchActive, cancelBatch, batchStatus, singleRunActive, cancelSingleRun, singleRunStatus, settings, pauseControl = null, phone = false }) {
+  const { C, FONT } = useTheme();
+  if (phone) {
+    return (
+      <>
+        {liveFlags.length > 0 ? <LiveFlagsButton liveFlags={liveFlags} /> : null}
+        <PhoneRunBar settings={settings}
+          primary={<>
+            <Btn variant={autoRunning ? "danger" : "amber"} onClick={toggleAuto} disabled={hasValidationErrors || runBusy}>{autoRunning ? "⏹ Stop Auto" : "Auto Run"}</Btn>
+            <Btn variant="success" onClick={doStep} disabled={mode === "done" || runBusy}>Step</Btn>
+            {batchActive && <Btn variant="danger" onClick={cancelBatch} disabled={batchStatus === "cancelling"}>Cancel Batch</Btn>}
+            {singleRunActive && <Btn variant="danger" onClick={cancelSingleRun} disabled={singleRunStatus === "cancelling"}>Cancel Run</Btn>}
+            <Btn variant="danger" onClick={onCancel}>✕ Cancel</Btn>
+          </>}
+          controls={<>{pauseControl}<SpeedControl speedMultiplier={speedMultiplier} setSpeedMultiplier={setSpeedMultiplier} /></>} />
+      </>
+    );
+  }
   return (
     <div style={{ background: C.cardBg, border: `1px solid ${C.border}`, borderRadius: 8, padding: "8px 14px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
       <Btn variant="success" onClick={doStep} disabled={mode === "done" || runBusy}> Step</Btn>

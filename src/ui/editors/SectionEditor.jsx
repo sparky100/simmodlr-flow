@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useViewport } from "../shared/hooks.js";
 import { Btn, CommitInput, SH, InfoBox, Empty } from "../shared/components.jsx";
 import { useTheme } from "../shared/ThemeContext.jsx";
 import { SECTION_COLORS } from "../shared/tokens.js";
@@ -49,6 +50,7 @@ const DESCRIPTION_MAX = 500;
 
 const SectionEditor = ({ sections = [], queues = [], entityTypes = [], bEvents = [], cEvents = [], onChange, model, onInsertComponent }) => {
   const { C, FONT } = useTheme();
+  const { isMobile } = useViewport();
   const [expandedIds, setExpandedIds] = useState(new Set());
   const [incoming, setIncoming] = useState(null);   // a saved section waiting to be reviewed
   const [note, setNote] = useState("");
@@ -103,7 +105,7 @@ const SectionEditor = ({ sections = [], queues = [], entityTypes = [], bEvents =
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: isMobile ? "wrap" : undefined }}>
         <div>
           <div style={{ fontSize: 18, fontWeight: 700, color: C.text, fontFamily: SANS }}>Sections</div>
           <div style={{ fontSize: 12, color: C.muted, fontFamily: SANS, marginTop: 2 }}>
@@ -126,7 +128,7 @@ const SectionEditor = ({ sections = [], queues = [], entityTypes = [], bEvents =
         <SectionComponentPanel model={model} component={incoming} onCancel={() => setIncoming(null)}
           onAdd={(patch, report) => { onInsertComponent(patch); setIncoming(null); setNote(`Added "${patch.sections[patch.sections.length - 1].name}" (${Object.values(report.added).reduce((a, b) => a + b, 0)} items).`); }} />
       )}
-      <InfoBox color={C.accent}>
+      <InfoBox help color={C.accent}>
         Group related queues, events, and entity types into named sections. Sections appear as coloured swimlanes in the visual
         designer and as filter tabs in each editor.
       </InfoBox>
@@ -150,7 +152,7 @@ const SectionEditor = ({ sections = [], queues = [], entityTypes = [], bEvents =
             borderLeft: `3px solid ${s.color}`, borderRadius: 6, padding: 12,
             display: "flex", flexDirection: "column", gap: isExpanded ? 10 : 0,
           }}>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: isMobile ? "wrap" : undefined }}>
               <button
                 onClick={() => toggleExpand(s.id)}
                 style={{ background: "none", border: "none", cursor: "pointer", padding: "2px 3px", color: isExpanded ? s.color : C.muted, fontFamily: FONT, fontSize: 11, lineHeight: 1, flexShrink: 0 }}
@@ -160,7 +162,7 @@ const SectionEditor = ({ sections = [], queues = [], entityTypes = [], bEvents =
                 value={s.name || ""}
                 onCommit={v => { if (v !== (s.name || "")) upd(i, { name: v }); }}
                 placeholder="Section name"
-                style={{ flex: 1, minWidth: 120, background: "transparent", border: `1px solid ${s.color}55`, borderRadius: 4, color: C.text, fontFamily: FONT, fontSize: 12, padding: "5px 8px" }}
+                style={{ flex: isMobile ? "1 1 calc(100% - 60px)" : 1, minWidth: 120, background: "transparent", border: `1px solid ${s.color}55`, borderRadius: 4, color: C.text, fontFamily: FONT, fontSize: 12, padding: "5px 8px" }}
               />
               {!isExpanded && (
                 <span style={{ fontSize: 10, color: C.muted, fontFamily: FONT, background: `${C.border}30`, borderRadius: 3, padding: "2px 6px" }}>
@@ -168,6 +170,7 @@ const SectionEditor = ({ sections = [], queues = [], entityTypes = [], bEvents =
                 </span>
               )}
               {model && <Btn small variant="ghost" ariaLabel={`Save section ${s.name || i + 1} as a file`} onClick={() => saveAsComponent(s.id)}>Save as component</Btn>}
+              {isMobile && <div style={{ flex: 1 }} />}
               <Btn small variant="danger" ariaLabel={`Remove section ${s.name || i + 1}`} onClick={() => rem(i)}>✕</Btn>
             </div>
 
