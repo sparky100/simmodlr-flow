@@ -52,6 +52,8 @@ export function PhoneModelHeader({ model, tab, isOwner, canEdit, dirty, visualPe
             </div>
           )}
         </div>
+        {/* Undo stays in sight once there is something to undo; Redo is in the menu. */}
+        {canEdit && canUndo && <Btn variant="ghost" ariaLabel="Undo" title="Undo" onClick={onUndo} style={square}>↩</Btn>}
         {pending && !saveError && (
           <Btn variant="primary" ariaLabel="Save model" onClick={() => { setDiscardConfirm(false); onSave(); }} disabled={saving}>Save</Btn>
         )}
@@ -66,7 +68,6 @@ export function PhoneModelHeader({ model, tab, isOwner, canEdit, dirty, visualPe
         </div>
       )}
       <ResponsivePanel open={menuOpen} onClose={closeMenu} anchorRef={menuRef} title={model.name || "Model"} width={280} testId="phone-model-menu">
-        {canEdit && <PhoneMenuItem onClick={onUndo} disabled={!canUndo}>↩ Undo</PhoneMenuItem>}
         {canEdit && <PhoneMenuItem onClick={onRedo} disabled={!canRedo}>↪ Redo</PhoneMenuItem>}
         {pending && (discardConfirm
           ? <PhoneMenuItem danger onClick={pick(onDiscard)}>Confirm discard</PhoneMenuItem>

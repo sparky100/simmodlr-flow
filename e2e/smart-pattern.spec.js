@@ -79,7 +79,8 @@ for (const size of sizes) {
 
     async function openSmartPattern(page) {
       await page.getByRole("button", { name: "Design", exact: true }).click();
-      await page.getByRole("button", { name: "Draw", exact: true }).click();
+      // Design opens on Draw; a phone has no separate Draw tab to press.
+      if (!size.phone) await page.getByRole("button", { name: "Draw", exact: true }).click();
       if (size.phone) await page.getByRole("button", { name: "＋ Add" }).click();
       await page.getByLabel(/add pattern/i).selectOption("smart-pattern");
       await page.getByRole("button", { name: /open smart pattern/i }).click();

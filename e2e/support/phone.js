@@ -49,7 +49,14 @@ export async function walkModelScreens(page, check) {
 
   for (const section of DESIGN_SECTIONS) {
     await page.getByRole("button", { name: /^Design section/ }).click();
-    await page.getByRole("dialog").getByRole("button", { name: section }).first().click();
+    const choice = page.getByRole("dialog").getByRole("button", { name: section }).first();
+    await page.getByRole("dialog").getByRole("button", { name: /^Draw/ }).waitFor();
+    // Model Health is only listed when the model has something to check.
+    if (section.source === "^Model Health" && !(await choice.count())) {
+      await page.keyboard.press("Escape");
+      continue;
+    }
+    await choice.click();
     const expand = page.getByRole("button", { name: "Expand all", exact: true });
     if (await expand.count()) await expand.click();
     await check(`design ${section.source.slice(1)}`);
