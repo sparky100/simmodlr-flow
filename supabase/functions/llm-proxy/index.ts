@@ -1,3 +1,4 @@
+import { HELP_PROMPT_HASHES } from "./helpPromptHashes.ts";
 import { DOMParser } from "npm:linkedom@0.16.11";
 import { Readability } from "npm:@mozilla/readability@0.5.0";
 import { normaliseProviderStream, normaliseJsonPayload } from "./streamNormalizer.ts";
@@ -158,18 +159,13 @@ function normalizeMessages(messages: unknown): LlmMessage[] {
 // The apps label a request "help" themselves (feature "help", or kind
 // "help-assistant"), and the proxy cannot trust a label: anyone calling it
 // directly could otherwise get unlimited general AI on the platform key. A
-// request is treated as Help only when its shape is what the apps' Help
-// panels send: one system message that opens with a Help assistant's own
-// first line, then a short conversation ending in a user question, with no
-// huge messages. Anything else labelled help is handled like any other
+// request is treated as Help only when its single system message is exactly
+// one of the apps' own Help prompts (matched by SHA-256, so a caller cannot
+// supply their own instructions), and its shape is what the Help panels send: a short
+// conversation ending in a user question, with no huge messages. Anything else labelled help is handled like any other
 // request (no free pass, no Help model). Real Help users never notice.
 export const HELP_KIND = "help-assistant";
 export const HELP_FEATURE = "help";
-export const HELP_SYSTEM_OPENINGS = [
-  "You are the flow Simulation Assistant.",
-  "You are the Loop Help Assistant.",
-  "You are the Lens Help Assistant.",
-];
 export const HELP_MAX_MESSAGES = 13;           // up to 12 turns of history plus the question
 export const HELP_MAX_HISTORY_CHARS = 24_000;  // any earlier turn (a 4000-token answer is about 16,000 characters)
 export const HELP_MAX_QUESTION_CHARS = 150_000; // the latest turn (Loop attaches the model to it)
@@ -179,19 +175,32 @@ export function claimsHelp(body: Record<string, unknown>): boolean {
   return body.feature === HELP_FEATURE || body.kind === HELP_KIND;
 }
 
-export function isGenuineHelp(messages: LlmMessage[]): boolean {
+export async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+// True when the request's one system message is, character for character, a
+// Help prompt one of the apps sends (see helpPromptHashes.ts).
+export async function hasKnownHelpPrompt(messages: LlmMessage[]): Promise<boolean> {
   const system = messages.filter(m => m.role === "system");
-  const rest = messages.filter(m => m.role !== "system");
   if (system.length !== 1) return false;
-  const opening = (system[0].content || "").trimStart();
-  if (!HELP_SYSTEM_OPENINGS.some(o => opening.startsWith(o))) return false;
+  return Object.hasOwn(HELP_PROMPT_HASHES, await sha256Hex(system[0].content || ""));
+}
+
+// Shape of the rest: a short conversation ending in a user question, no huge
+// turns. `knownPrompt` is the result of hasKnownHelpPrompt (async, so the
+// caller computes it).
+export function isGenuineHelp(messages: LlmMessage[], knownPrompt: boolean): boolean {
+  if (!knownPrompt) return false;
+  const rest = messages.filter(m => m.role !== "system");
   if (!rest.length || rest.length > HELP_MAX_MESSAGES) return false;
   if (rest[rest.length - 1].role === "assistant") return false;
   return rest.every((m, i) =>
     (m.content || "").length <= (i === rest.length - 1 ? HELP_MAX_QUESTION_CHARS : HELP_MAX_HISTORY_CHARS));
 }
 
-export function normalizeRequest(body: Record<string, unknown>, config: LlmProviderConfig): LlmProxyRequest | Response {
+export function normalizeRequest(body: Record<string, unknown>, config: LlmProviderConfig, knownHelpPrompt = false): LlmProxyRequest | Response {
   const messages = normalizeMessages(body.messages);
   if (!messages.length) {
     return new Response("At least one LLM message is required", { status: 400, headers: CORS_HEADERS });
@@ -209,7 +218,7 @@ export function normalizeRequest(body: Record<string, unknown>, config: LlmProvi
   let feature = typeof body.feature === "string" && /^[a-z0-9_-]{1,40}$/.test(body.feature) ? body.feature : undefined;
   let help = false;
   if (claimsHelp(body)) {
-    if (isGenuineHelp(messages)) {
+    if (isGenuineHelp(messages, knownHelpPrompt)) {
       help = true;
       feature = HELP_FEATURE;
       if (kind === HELP_KIND) kind = "narrative";
@@ -910,7 +919,8 @@ Deno.serve(async request => {
     return new Response("LLM provider is not configured", { status: 503, headers: CORS_HEADERS });
   }
 
-  const proxyRequest = normalizeRequest(body, config);
+  const knownHelp = claimsHelp(body) && await hasKnownHelpPrompt(normalizeMessages(body.messages));
+  const proxyRequest = normalizeRequest(body, config, knownHelp);
   if (proxyRequest instanceof Response) return proxyRequest;
   // Genuine Help is free and not limited (Simon, 2026-12-27); everything else
   // counts toward the hourly limit as before.
