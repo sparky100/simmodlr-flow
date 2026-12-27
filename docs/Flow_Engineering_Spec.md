@@ -876,6 +876,8 @@ All LLM calls go through `src/llm/prompts.js`. Prompts are built as structured o
 
 Each request may carry an optional `feature` id (`LLM_FEATURES` in `src/llm/contracts.js`, derived from the prompt kind). The shared `platform_config` `llm` row may hold `featureModels` (`{ featureId: model }`, set in Admin → AI Settings → Model per feature); `configForRequest` runs a request on its feature's model when one is set, otherwise on `buildModel` (model-builder requests) or `model`. With no `featureModels` nothing changes. The row is shared by Flow, Loop and Lens, and each app's Admin panel only edits the feature ids it lists, so one app's save never drops another's.
 
+On the Anthropic path the system prompt is sent as one text block marked `cache_control: {type: "ephemeral"}` (`cacheableSystem`), so the large, unchanging prompts (the model builder's is about 74,000 tokens) are read from Anthropic's prompt cache on repeat requests. The text is unchanged; a prompt under the model's minimum cacheable size is simply not cached.
+
 `parseSuggestionResponse` accepts closed or unclosed fences/tags, recovers earlier suggestions from a truncated array, salvages the `analysis` string from damaged JSON, and never returns the raw JSON envelope as displayed analysis. `AiAssistantPanel` cancels a pending automatic retry when cleared/unmounted; `AdaptiveBatchPanel` shows an explicit failure with a **Retry analysis** control (re-running only the analysis, not the adaptive batch) instead of ending with an empty Analysis tab.
 
 ### 3.6 Report generation (src/reports/)
