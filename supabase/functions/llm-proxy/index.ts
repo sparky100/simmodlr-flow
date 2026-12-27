@@ -1,4 +1,5 @@
 import { HELP_PROMPT_HASHES } from "./helpPromptHashes.ts";
+import { checkKeyShape, validateAnthropicKey, saveUserKey, removeUserKey, getUserKey, KEY_PROVIDER, ownKeyConfig } from "./userKeys.ts";
 import { DOMParser } from "npm:linkedom@0.16.11";
 import { Readability } from "npm:@mozilla/readability@0.5.0";
 import { normaliseProviderStream, normaliseJsonPayload } from "./streamNormalizer.ts";
@@ -798,6 +799,35 @@ async function handleFetchUrl(rawUrl: unknown): Promise<Response> {
   }
 }
 
+function jsonResponse(status: number, payload: unknown) {
+  return new Response(JSON.stringify(payload), { status, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+}
+
+// save_key: check the key's shape, check it with Anthropic, then store it in
+// Vault. remove_key: delete it. The reply never contains the key.
+export async function handleKeyAction(userId: string, body: Record<string, unknown>): Promise<Response> {
+  if (body.action === "remove_key") {
+    return (await removeUserKey(userId))
+      ? jsonResponse(200, { ok: true })
+      : jsonResponse(500, { error: { message: "Couldn't remove the key. Please try again." } });
+  }
+  if (body.provider !== undefined && body.provider !== KEY_PROVIDER) {
+    return jsonResponse(400, { error: { message: "Only Anthropic keys are supported for now." } });
+  }
+  const shape = checkKeyShape(body.apiKey);
+  if (!shape.ok) return jsonResponse(400, { error: { message: shape.message } });
+  const verdict = await validateAnthropicKey(shape.key);
+  if (verdict === "rejected") {
+    return jsonResponse(400, { error: { message: "Anthropic didn't accept that key. Check it and try again." } });
+  }
+  if (verdict === "unavailable") {
+    return jsonResponse(503, { error: { message: "Couldn't reach Anthropic to check the key. Please try again in a minute." } });
+  }
+  return (await saveUserKey(userId, shape.key))
+    ? jsonResponse(200, { ok: true, last4: shape.key.slice(-4) })
+    : jsonResponse(500, { error: { message: "Couldn't save the key. Please try again." } });
+}
+
 async function loadConfig(): Promise<LlmProviderConfig> {
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -910,6 +940,12 @@ Deno.serve(async request => {
   // URL import is independent of whichever chat-completion provider is
   // configured (like transcription above) -- handled before the apiKey check
   // below, since it doesn't need one.
+  // Bring-your-own-key management. Never needs the platform key.
+  if (body.action === "save_key" || body.action === "remove_key") {
+    if (rateLimited()) return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
+    return await handleKeyAction(user.id, body);
+  }
+
   if (body.action === "fetch_url") {
     if (rateLimited()) return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
     return await handleFetchUrl(body.url);
@@ -922,12 +958,16 @@ Deno.serve(async request => {
   const knownHelp = claimsHelp(body) && await hasKnownHelpPrompt(normalizeMessages(body.messages));
   const proxyRequest = normalizeRequest(body, config, knownHelp);
   if (proxyRequest instanceof Response) return proxyRequest;
-  // Genuine Help is free and not limited (Simon, 2026-12-27); everything else
-  // counts toward the hourly limit as before.
-  if (!proxyRequest.help && rateLimited()) {
+  // Genuine Help is free and not limited (Simon, 2026-12-27) and always runs on
+  // the platform key. Anything else runs on the user's own key when they have
+  // saved one (their cost, so no hourly limit); otherwise it counts toward the
+  // hourly limit as before.
+  const ownKey = proxyRequest.help ? null : await getUserKey(user.id);
+  if (!proxyRequest.help && !ownKey && rateLimited()) {
     return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
   }
-  const requestConfig = configForRequest(proxyRequest, config);
+  const platformConfig = configForRequest(proxyRequest, config);
+  const requestConfig = ownKey ? ownKeyConfig(platformConfig, ownKey) : platformConfig;
   if (requestConfig !== config) console.log("[llm-proxy] model override", { feature: proxyRequest.feature, kind: proxyRequest.kind, model: requestConfig.model, maxTokens: proxyRequest.maxTokens });
   const upstream = await callProvider(proxyRequest, requestConfig);
 
