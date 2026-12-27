@@ -620,9 +620,9 @@ Deno.test("isGenuineHelp: needs the known prompt and a short conversation ending
   assertEquals(isGenuineHelp([HELP_SYS, { role: "user", content: "x".repeat(25_000) }, { role: "user", content: "q" }], true), false);
 });
 
-Deno.test("shipped hashes: one per app, all well-formed", () => {
-  const apps = Object.values(HELP_PROMPT_HASHES).sort();
-  assertEquals(apps.slice(0, 3), ["flow", "lens", "loop"]);
+Deno.test("shipped hashes: every app has at least one, all well-formed", () => {
+  const apps = [...new Set(Object.values(HELP_PROMPT_HASHES))].sort();
+  assertEquals(apps, ["flow", "lens", "loop"]);
   for (const h of Object.keys(HELP_PROMPT_HASHES)) assertEquals(/^[0-9a-f]{64}$/.test(h), true);
 });
 

@@ -40,6 +40,8 @@ vi.mock('../../src/db/models.js', () => ({
   fetchPlatformStats:   vi.fn().mockResolvedValue(PLATFORM_STATS),
   fetchSignupCounts:    vi.fn().mockResolvedValue(SIGNUP_COUNTS),
   fetchLlmUsageReport:  vi.fn().mockResolvedValue([]),
+  fetchAiOverrides:     vi.fn().mockResolvedValue([]),
+  saveAiOverride:       vi.fn().mockResolvedValue(undefined),
   updateUserRole:       vi.fn().mockResolvedValue({ ok: true }),
   updateUserPlan:       vi.fn().mockResolvedValue({ ok: true }),
   suspendUser:          vi.fn().mockResolvedValue({ ok: true }),

@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Btn, SH, InfoBox } from "./shared/components.jsx";
 import { useTheme } from "./shared/ThemeContext.jsx";
-import { fetchUserAiKeyStatus, saveUserAiKey, removeUserAiKey } from "../llm/userKey.js";
+import { fetchUserAiKeyStatus, saveUserAiKey, removeUserAiKey, fetchAiPolicyStatus, describeAiPolicy } from "../llm/userKey.js";
 
 export default function AiKeyPanel() {
   const { C, FONT } = useTheme();
@@ -11,7 +11,11 @@ export default function AiKeyPanel() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null); // { kind: "ok" | "error", text }
 
-  const refresh = useCallback(async () => setStatus(await fetchUserAiKeyStatus()), []);
+  const [policy, setPolicy] = useState(""); // plain sentence about trial / own-key rules
+  const refresh = useCallback(async () => {
+    setStatus(await fetchUserAiKeyStatus());
+    setPolicy(describeAiPolicy(await fetchAiPolicyStatus()));
+  }, []);
   useEffect(() => { refresh(); }, [refresh]);
 
   const save = async () => {
@@ -37,6 +41,7 @@ export default function AiKeyPanel() {
         Help is always free. For design and analysis AI you can use your own Anthropic key.
         One key works in Flow, Loop and Lens. It is stored encrypted and never shown again.
       </div>
+      {policy && <div style={{ ...text, color: C.text }} data-testid="ai-policy-line">{policy}</div>}
       {status === null && <div style={text}>Checking…</div>}
       {status?.set && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>

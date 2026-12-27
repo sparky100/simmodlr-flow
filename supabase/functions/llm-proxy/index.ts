@@ -1,5 +1,6 @@
 import { HELP_PROMPT_HASHES } from "./helpPromptHashes.ts";
 import { checkKeyShape, validateAnthropicKey, saveUserKey, removeUserKey, getUserKey, KEY_PROVIDER, ownKeyConfig } from "./userKeys.ts";
+import { checkAccess, type Decision } from "./aiPolicy.ts";
 import { DOMParser } from "npm:linkedom@0.16.11";
 import { Readability } from "npm:@mozilla/readability@0.5.0";
 import { normaliseProviderStream, normaliseJsonPayload } from "./streamNormalizer.ts";
@@ -803,6 +804,13 @@ function jsonResponse(status: number, payload: unknown) {
   return new Response(JSON.stringify(payload), { status, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
 }
 
+// A refusal by the AI access policy: plain words in `message` (Loop reads that)
+// and `error.message` (Flow and Lens read that), and a `code` the apps can act on.
+export function policyDeniedResponse(decision: Decision): Response {
+  const message = decision.message || "AI isn't available for this request.";
+  return jsonResponse(decision.code === "blocked" ? 403 : 402, { message, code: decision.code, error: { message } });
+}
+
 // save_key: check the key's shape, check it with Anthropic, then store it in
 // Vault. remove_key: delete it. The reply never contains the key.
 export async function handleKeyAction(userId: string, body: Record<string, unknown>): Promise<Response> {
@@ -946,6 +954,12 @@ Deno.serve(async request => {
     return await handleKeyAction(user.id, body);
   }
 
+  // How the AI access policy applies to this person right now (for the apps' Settings).
+  if (body.action === "ai_status") {
+    const decision = await checkAccess(user.id, !!(await getUserKey(user.id)));
+    return jsonResponse(200, decision.status);
+  }
+
   if (body.action === "fetch_url") {
     if (rateLimited()) return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
     return await handleFetchUrl(body.url);
@@ -963,6 +977,10 @@ Deno.serve(async request => {
   // saved one (their cost, so no hourly limit); otherwise it counts toward the
   // hourly limit as before.
   const ownKey = proxyRequest.help ? null : await getUserKey(user.id);
+  if (!proxyRequest.help) {
+    const decision = await checkAccess(user.id, !!ownKey);
+    if (!decision.allowed) return policyDeniedResponse(decision);
+  }
   if (!proxyRequest.help && !ownKey && rateLimited()) {
     return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
   }
