@@ -37,7 +37,7 @@ import { NodeDetailSidebar } from "./NodeDetailSidebar.jsx";
 import { RunStageList } from "./RunStageList.jsx";
 import { DockedSidePanel } from "../shared/DockedSidePanel.jsx";
 import { useResizableWidth } from "../shared/ResizeHandle.jsx";
-import { useViewport, BP } from "../shared/hooks.js";
+import { useViewport } from "../shared/hooks.js";
 import { buildServerTypeIndex, deriveActivityLiveData } from "./activityLiveData.js";
 import { effectText } from "../../model/macroParser.js";
 import { computeRoutingBranchStates, computeRoutingSwitchDeps } from "../../model/predicateEvaluate.js";
@@ -80,7 +80,7 @@ function resolveKpiValue(key, snap, entities, summary, totals) {
   }
 }
 
-function KpiSlot({ metricKey, snap, entities, summary, totals, onEdit }) {
+function KpiSlot({ metricKey, snap, entities, summary, totals, onEdit, compact = false }) {
   const { C } = useTheme();
   const KPI_METRICS = {
     arrived: { label: "Arrived total", color: C.kpiArr },
@@ -102,7 +102,7 @@ function KpiSlot({ metricKey, snap, entities, summary, totals, onEdit }) {
       style={{
         background: C.panel, border: `1px solid ${C.border}`,
         borderTop: `3px solid ${meta.color}`,
-        borderRadius: 8, padding: "10px 12px",
+        borderRadius: 8, padding: compact ? "6px 4px" : "10px 12px",
         textAlign: "center", position: "relative",
         display: "flex", flexDirection: "column", justifyContent: "center",
       }}
@@ -699,7 +699,7 @@ export function ExecuteCanvas({
   // remembered (des.canvas.height), matching how BottomPanel persists its height.
   const canvasWrapRef = useRef(null);
   const inspectorSize = useResizableWidth({ storageKey: "flow.runInspectorWidth", defaultWidth: 340, min: 280, max: 560 });
-  const isNarrowViewport = useViewport().width < BP.mobile;
+  const isNarrowViewport = useViewport().isMobile;
   // On a phone the diagram is unreadable, so Run shows the stages as a list by default;
   // the choice is remembered.
   const [phoneView, setPhoneView] = useState(() => {
@@ -733,10 +733,11 @@ export function ExecuteCanvas({
   const [expandedSectionIds, setExpandedSectionIds] = useState(() => new Set());
   const sectionIds = useMemo(() => (baseGraph.sectionPanels || []).map(p => p.sectionId), [baseGraph.sectionPanels]);
   const collapsedIds = useMemo(
-    () => (sectionsViewChoice && showSections && hasModelSections ? sectionIds.filter(id => !expandedSectionIds.has(id)) : []),
-    [sectionsViewChoice, showSections, hasModelSections, sectionIds, expandedSectionIds]
+    () => (sectionsViewChoice && !showStageList && showSections && hasModelSections ? sectionIds.filter(id => !expandedSectionIds.has(id)) : []),
+    [sectionsViewChoice, showStageList, showSections, hasModelSections, sectionIds, expandedSectionIds]
   );
   const anyCollapsed = collapsedIds.length > 0;
+  // The phone list always shows every stage, whatever view Draw was left in.
   // Every section is a card: the Sections view proper, laid out in flow order.
   const sectionsView = anyCollapsed && collapsedIds.length === sectionIds.length;
   const changeView = useCallback((id, focusSectionId = null) => {
@@ -1211,19 +1212,19 @@ export function ExecuteCanvas({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {snap && (
-        <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: 10, alignItems: "stretch" }}>
-          <div style={{ background: C.panel, border: `1px solid ${C.border}`, borderTop: `3px solid ${C.purple}`, borderRadius: 8, padding: "10px 14px", textAlign: "center", minWidth: 110, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-            <div style={{ fontSize: 10, color: C.muted, fontFamily: SANS, letterSpacing: "0.8px", fontWeight: 600, marginBottom: 6 }}>SIM CLOCK</div>
-            <div style={{ fontSize: 24, fontWeight: 700, color: C.purple, fontFamily: FONT, lineHeight: 1, fontFeatureSettings: '"tnum"' }}>
+        <div style={{ display: "grid", gridTemplateColumns: isNarrowViewport ? "1fr" : "auto 1fr", gap: isNarrowViewport ? 6 : 10, alignItems: "stretch" }}>
+          <div style={{ background: C.panel, border: `1px solid ${C.border}`, borderTop: `3px solid ${C.purple}`, borderRadius: 8, textAlign: "center", minWidth: 110, display: "flex", ...(isNarrowViewport ? { padding: "6px 12px", alignItems: "center", justifyContent: "space-between" } : { padding: "10px 14px", flexDirection: "column", justifyContent: "center" }) }}>
+            <div style={{ fontSize: 10, color: C.muted, fontFamily: SANS, letterSpacing: "0.8px", fontWeight: 600, marginBottom: isNarrowViewport ? 0 : 6 }}>SIM CLOCK</div>
+            <div style={{ fontSize: isNarrowViewport ? 18 : 24, fontWeight: 700, color: C.purple, fontFamily: FONT, lineHeight: 1, fontFeatureSettings: '"tnum"' }}>
               {parseFloat(snap.clock).toFixed(0)}
             </div>
             {wallClock && (
-              <div style={{ marginTop: 5, fontSize: 11, color: C.muted, fontFamily: FONT, lineHeight: 1.4 }}>
+              <div style={{ marginTop: isNarrowViewport ? 0 : 5, fontSize: 11, color: C.muted, fontFamily: FONT, lineHeight: 1.4 }}>
                 {wallClock}
               </div>
             )}
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))", gap: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: isNarrowViewport ? "repeat(3, minmax(0, 1fr))" : "repeat(auto-fit, minmax(100px, 1fr))", gap: isNarrowViewport ? 6 : 10 }}>
             {kpiSlots.slice(0, 6).map((key, i) => (
               <KpiSlot
                 key={i}
@@ -1232,6 +1233,7 @@ export function ExecuteCanvas({
                 entities={allEntities}
                 summary={summary}
                 totals={cumulativeGraphTotals}
+                compact={isNarrowViewport}
                 onEdit={newKey => onKpiSlotChange?.(i, newKey)}
               />
             ))}

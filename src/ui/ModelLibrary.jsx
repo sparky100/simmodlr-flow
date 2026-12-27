@@ -1,5 +1,5 @@
 // ui/ModelLibrary.jsx — Model library: My Models / Templates / Public / Community tabs
-import { useState, useRef, useMemo, useEffect } from "react";
+import { useState, useRef, useMemo, useEffect, useCallback } from "react";
 import { SHADOW, RADIUS, Z, DOMAIN_COLORS, SANS } from "./shared/tokens.js";
 import { Avatar, Btn, Field, Empty } from "./shared/components.jsx";
 import { TEMPLATES } from "../engine/templates.js";
@@ -10,6 +10,8 @@ import { WelcomeDialog } from "./WelcomeDialog.jsx";
 import { AiAppConnectModal } from "./AiAppConnectModal.jsx";
 import { buildLLMSchemaPromptPack } from "../llm/bundleExport.js";
 import { downloadTextFile, relativeTime, fullDate } from "./shared/utils.js";
+import { ResponsivePanel } from "./shared/ResponsivePanel.jsx";
+import { PhoneMenuItem } from "./PhoneModelHeader.jsx";
 import { useViewport } from "./shared/hooks.js";
 
 // --- filter/sort helpers ---
@@ -514,7 +516,7 @@ function ModelGrid({
       <LibraryControls models={source} filter={filter} onFilterChange={onFilterChange} />
       {models.length === 0
         ? <FilterEmpty onClear={() => onFilterChange(BLANK_FILTER)} />
-        : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(340px,1fr))", gap: 14 }}>
+        : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(340px,100%),1fr))", gap: 14 }}>
           {models.map(m => (
             <ModelCard key={m.id} model={m}
               onOpen={() => onOpenModel(m)}
@@ -550,6 +552,9 @@ export function ModelLibrary({
 }) {
   const { C, FONT } = useTheme();
   const { isMobile } = useViewport();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef(null);
+  const closeMore = useCallback(() => setMoreOpen(false), []);
   const setTab = onTabChange;
   const [showNew, setShowNew] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
@@ -587,35 +592,51 @@ export function ModelLibrary({
     else if (tabKey === "community") setCommFilter(f => f.tags.includes(tag) ? f : { ...f, tags: [...f.tags, tag] });
   };
 
+  const openNewModel = () => { pendingTemplateDraftRef.current = null; setShowNew(true); };
+  const libraryActions = [
+    { label: "Explore published", title: "Browse models their authors have published — no account needed", onClick: () => { window.location.hash = "#/published"; } },
+    { label: "↓ AI Prompt Pack", onClick: () => downloadTextFile(buildLLMSchemaPromptPack(), "flow-ai-prompt-pack.md", "text/markdown") },
+    { label: "Connect AI app", title: "Let your desktop AI app build, check and run Flow models", onClick: () => setShowAiConnect(true) },
+  ];
+
   return (
     <div style={{ maxWidth: 1100, margin: "0 auto", padding: isMobile ? "16px 12px" : "28px 24px" }}>
       <div style={{ display: "flex", alignItems: isMobile ? "stretch" : "center", flexDirection: isMobile ? "column" : "row", justifyContent: "space-between", gap: isMobile ? 12 : 0, marginBottom: isMobile ? 16 : 24 }}>
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, marginBottom: 4 }}>Model Library</h1>
-          <p style={{ fontSize: 12, color: C.muted }}>Build and share discrete-event simulation models.</p>
+          {!isMobile && <p style={{ fontSize: 12, color: C.muted }}>Build and share discrete-event simulation models.</p>}
         </div>
         <div style={{ display: "flex", gap: isMobile ? 8 : 10, alignItems: "center", flexWrap: "wrap" }}>
-          {isMobile && <Btn variant="primary" full style={{ flex: "1 1 100%" }} onClick={() => { pendingTemplateDraftRef.current = null; setShowNew(true); }}>+ New Model</Btn>}
-          <Btn variant="ghost" onClick={() => { window.location.hash = "#/published"; }} title="Browse models their authors have published — no account needed">
-            Explore published
-          </Btn>
-          <Btn variant="ghost" onClick={() => downloadTextFile(buildLLMSchemaPromptPack(), "flow-ai-prompt-pack.md", "text/markdown")}>↓ AI Prompt Pack</Btn>
-          <Btn variant="ghost" onClick={() => setShowAiConnect(true)} title="Let your desktop AI app build, check and run Flow models">Connect AI app</Btn>
-          {!isMobile && <Btn variant="primary" onClick={() => { pendingTemplateDraftRef.current = null; setShowNew(true); }}>+ New Model</Btn>}
+          {isMobile ? (
+            <>
+              <Btn variant="primary" style={{ flex: 1, justifyContent: "center" }} onClick={openNewModel}>+ New Model</Btn>
+              <div ref={moreRef}>
+                <Btn variant="ghost" ariaLabel="More library actions" style={{ minWidth: 44, justifyContent: "center" }} onClick={() => setMoreOpen(true)}>•••</Btn>
+              </div>
+              <ResponsivePanel open={moreOpen} onClose={closeMore} anchorRef={moreRef} title="Model Library" width={260} testId="phone-library-menu">
+                {libraryActions.map(a => <PhoneMenuItem key={a.label} onClick={() => { closeMore(); a.onClick(); }}>{a.label}</PhoneMenuItem>)}
+              </ResponsivePanel>
+            </>
+          ) : (
+            <>
+              {libraryActions.map(a => <Btn key={a.label} variant="ghost" onClick={a.onClick} title={a.title}>{a.label}</Btn>)}
+              <Btn variant="primary" onClick={openNewModel}>+ New Model</Btn>
+            </>
+          )}
         </div>
       </div>
 
       <div role="tablist" aria-label="Model library sections" style={{ display: "flex", borderBottom: `1px solid ${C.border}`, marginBottom: isMobile ? 16 : 24, overflowX: "auto" }}>
         {[
-          { id: "my",        label: `My Models (${myModels.length})` },
-          { id: "templates", label: `Templates (${TEMPLATES.length})` },
-          { id: "public",    label: `Public Library (${pubModels.length})` },
-          { id: "community", label: `Community (${communityModels.length})` },
+          { id: "my",        label: `My Models (${myModels.length})`, short: "Mine" },
+          { id: "templates", label: `Templates (${TEMPLATES.length})`, short: "Templates" },
+          { id: "public",    label: `Public Library (${pubModels.length})`, short: "Public" },
+          { id: "community", label: `Community (${communityModels.length})`, short: "Community" },
         ].map(t => (
-          <button key={t.id} type="button" data-tap="" role="tab" aria-selected={tab === t.id}
+          <button key={t.id} type="button" data-tap="" role="tab" aria-selected={tab === t.id} aria-label={t.label}
             onClick={() => setTab(t.id)}
-            style={{ background: "none", border: "none", borderBottom: tab === t.id ? `2px solid ${C.accent}` : "2px solid transparent", color: tab === t.id ? C.accent : C.muted, fontFamily: FONT, fontSize: 12, padding: isMobile ? "10px 14px" : "10px 18px", cursor: "pointer", fontWeight: tab === t.id ? 700 : 400, whiteSpace: "nowrap", flexShrink: 0 }}>
-            {t.label}
+            style={{ background: "none", border: "none", borderBottom: tab === t.id ? `2px solid ${C.accent}` : "2px solid transparent", color: tab === t.id ? C.accent : C.muted, fontFamily: FONT, fontSize: 12, padding: isMobile ? "10px 2px" : "10px 18px", flexGrow: isMobile ? 1 : 0, cursor: "pointer", fontWeight: tab === t.id ? 700 : 400, whiteSpace: "nowrap", flexShrink: 0 }}>
+            {isMobile ? t.short : t.label}
           </button>
         ))}
       </div>

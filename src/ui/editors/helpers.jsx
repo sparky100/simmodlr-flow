@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useViewport } from "../shared/hooks.js";
 import { toTitleCase, normTypeName } from "../shared/tokens.js";
 import { Btn } from "../shared/components.jsx";
 import { useTheme } from "../shared/ThemeContext.jsx";
@@ -689,8 +690,9 @@ const EffectPicker = ({effects, options, onChange, expressionContext}) => {
           return (
             <span key={j} style={{display:'inline-flex',alignItems:'center',gap:4,
               background:cfg.color+'18',border:`1px solid ${cfg.color}44`,
+              maxWidth:'100%',boxSizing:'border-box',
               borderRadius:5,padding:'3px 8px',fontFamily:FONT,fontSize:11,color:cfg.color}}>
-              <span style={{whiteSpace:'nowrap'}}
+              <span style={{minWidth:0,overflowWrap:'anywhere'}}
                 title={/^SET_ATTR\s*\(/i.test(eff)?`${display} — requires entity context (must follow ARRIVE, ASSIGN, or COSEIZE)`:display}>{display}</span>
               <button onClick={()=>remove(j)} aria-label={`Remove effect ${j+1}`}
                 style={{background:'none',border:'none',color:cfg.color,cursor:'pointer',padding:0,fontSize:13,lineHeight:1,flexShrink:0}}>✕</button>
@@ -1302,6 +1304,7 @@ const EffectPicker = ({effects, options, onChange, expressionContext}) => {
 // onToggle(id): called when user toggles a section tab.
 const SectionFilterTabs = ({ sections = [], activeIds = [], onToggle }) => {
   const { C, FONT } = useTheme();
+  const { isMobile } = useViewport();
   if (!sections.length) return null;
   const allSelected = activeIds.length === 0;
   const tabs = [
@@ -1317,7 +1320,7 @@ const SectionFilterTabs = ({ sections = [], activeIds = [], onToggle }) => {
     onToggle([...set]);
   };
   return (
-    <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 }}>
+    <div style={{ display: "flex", gap: 5, marginBottom: 8, ...(isMobile ? { overflowX: "auto", scrollbarWidth: "none" } : { flexWrap: "wrap" }) }}>
       {tabs.map(t => {
         const active = t.id === "all" ? allSelected : t.id === "unassigned" ? activeIds.includes("unassigned") : activeIds.includes(t.id);
         return (
@@ -1327,6 +1330,7 @@ const SectionFilterTabs = ({ sections = [], activeIds = [], onToggle }) => {
             onClick={() => handleClick(t.id)}
             style={{
               fontSize: 11, fontWeight: active ? 700 : 400, fontFamily: FONT,
+              flexShrink: 0, whiteSpace: "nowrap", minHeight: isMobile ? 36 : undefined,
               padding: "5px 12px", borderRadius: 14, cursor: "pointer",
               border: `1px solid ${active ? t.color : `${t.color}55`}`,
               background: active ? `${t.color}22` : "transparent",

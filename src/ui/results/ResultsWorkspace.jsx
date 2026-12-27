@@ -559,7 +559,7 @@ export function SummaryCardGrid({ results, replicationResults = [], model = {} }
             <div style={{ fontSize: 10, color: C.accent, fontFamily: FONT, letterSpacing: 1.2, fontWeight: 700, marginTop: 4 }}>
               GOALS
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(420px, 100%), 1fr))", gap: 6 }}>
               {gaps.map(g => {
                 const pass = g.current != null && g.met;
                 const chipColor = g.current == null ? C.muted : pass ? C.green : C.red;
@@ -1379,13 +1379,13 @@ export function ResultsAnalysisPanel({ results, replicationResults = [], warmupD
           <div style={{ fontSize: 10, color: C.green, fontFamily: FONT, letterSpacing: 1.2, fontWeight: 700, marginBottom: 8 }}>
             ESTIMATED RANGE FOR THE TRUE RESULT
           </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
             <span style={{ fontSize: 10, color: C.muted, fontFamily: FONT, whiteSpace: "nowrap" }}>Result to assess</span>
             <select
               aria-label="Batch-means metric"
               value={batchMetric}
               onChange={e => { setBatchMetric(e.target.value); setBatchResult(null); }}
-              style={{ flex: 1, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 4, color: C.text, fontFamily: FONT, fontSize: 12, padding: "5px 8px" }}
+              style={{ flex: "1 1 140px", minWidth: 0, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 4, color: C.text, fontFamily: FONT, fontSize: 12, padding: "5px 8px" }}
             >
               {ANALYSIS_METRICS.map(metric => (
                 <option key={metric.path} value={metric.path}>{metric.label}</option>

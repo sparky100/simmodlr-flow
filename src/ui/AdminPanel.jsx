@@ -532,7 +532,7 @@ function AdminPanel({ userId, isAdmin, onClose }) {
                 Configure the AI provider used for all AI analysis features (narrative, suggestions, queries, model building).
                 Changes take effect immediately on the next AI request.
               </InfoBox>
-              <div style={{ display: "grid", gridTemplateColumns: narrowLayout ? "1fr" : "180px 1fr", gap: narrowLayout ? 8 : 12, alignItems: narrowLayout ? "stretch" : "center" }}>
+              <div style={{ display: "grid", gridTemplateColumns: narrowLayout ? "minmax(0, 1fr)" : "180px 1fr", gap: narrowLayout ? 8 : 12, alignItems: narrowLayout ? "stretch" : "center" }}>
                 <span style={{ fontSize: 11, color: C.muted, fontFamily: FONT }}>Provider</span>
                 <select value={provider} onChange={e => { setProvider(e.target.value); setModel(LLM_MODELS[e.target.value]?.[0] || ""); setBuildModel(""); setFeatureModels({}); }}
                   style={{ ...inp({ color: C.accent }), width: 240 }}>
@@ -560,7 +560,7 @@ function AdminPanel({ userId, isAdmin, onClose }) {
                 <span style={{ fontSize: 11, color: C.muted, fontFamily: FONT }}>Model per feature</span>
                 <div>
                   {LLM_FEATURES.map(f => (
-                    <div key={f.id} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
+                    <div key={f.id} style={{ display: "flex", flexWrap: narrowLayout ? "wrap" : "nowrap", gap: narrowLayout ? "4px 8px" : 8, alignItems: "center", marginBottom: narrowLayout ? 10 : 4 }}>
                       <label htmlFor={`ai-feature-${f.id}`} style={{ fontSize: 11, color: C.text, fontFamily: FONT, width: 190 }}>{f.label}</label>
                       <select id={`ai-feature-${f.id}`} value={featureModels[f.id] || ""}
                         onChange={e => setFeatureModels(prev => ({ ...prev, [f.id]: e.target.value }))}

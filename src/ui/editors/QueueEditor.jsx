@@ -80,9 +80,9 @@ const QueueEditor = ({queues=[], entityTypes=[], stateVariables=[], sections=[],
       </div>
       <SectionFilterTabs sections={sections} activeIds={activeSectionIds} onToggle={setActiveSectionIds}/>
       {queues.length>1&&(
-        <div style={{display:"flex",gap:8,alignItems:"center"}}>
+        <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
           <input value={filterText} onChange={e=>setFilterText(e.target.value)} placeholder="Filter by name…"
-            style={{flex:1,background:"transparent",border:`1px solid ${C.border}`,borderRadius:4,color:C.text,fontFamily:FONT,fontSize:11,padding:"5px 8px"}}/>
+            style={{flex:1,minWidth:90,background:"transparent",border:`1px solid ${C.border}`,borderRadius:4,color:C.text,fontFamily:FONT,fontSize:11,padding:"5px 8px"}}/>
           {filteredQueueIds&&(
             <div style={{display:"flex",alignItems:"center",gap:4,background:`${C.amber}26`,border:`1px solid ${C.amber}80`,borderRadius:4,padding:"3px 8px",color:C.amber,fontSize:11,fontFamily:FONT,whiteSpace:"nowrap"}}>
               Filtered by error
@@ -93,7 +93,7 @@ const QueueEditor = ({queues=[], entityTypes=[], stateVariables=[], sections=[],
           <Btn small variant="ghost" onClick={collapseAll}>Collapse all</Btn>
         </div>
       )}
-      <InfoBox color={C.cEvent}>
+      <InfoBox help color={C.cEvent}>
         <strong style={{color:C.cEvent}}>Queues</strong> are named waiting lines — each accepts a specific entity type, so only compatible entity-to-queue combinations appear in arrival dropdowns.{" "}
         <strong style={{color:C.cEvent}}>Capacity</strong> limits how many entities can wait (blank = unlimited).{" "}
         <strong style={{color:C.cEvent}}>Discipline:</strong> FIFO (default), LIFO, or Priority.

@@ -53,7 +53,8 @@ import { resolveLiveDataModel, numberDefault, intDefault, nowPerf, doCloudSave, 
 import { RunReadinessPanel, RunReadinessStatusButton } from "./RunReadinessPanel.jsx";
 import { RunStatusBanners } from "./RunStatusBanners.jsx";
 import { BatchResultsPanel } from "./BatchResultsPanel.jsx";
-import { RunningToolbar, ScheduleSelector, SpeedControl, runSettingsText } from "./RunToolbars.jsx";
+import { IdleToolbar, PHONE_RUN_BAR_SPACE, RunningToolbar, ScheduleSelector, SpeedControl } from "./RunToolbars.jsx";
+import { useViewport } from "../shared/hooks.js";
 import { PauseHitBanner, PauseRulesControl, createPauseWatcher, usePauseRules } from "./PauseRulesControl.jsx";
 
 
@@ -66,6 +67,7 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
   const [log, setLog] = useState([]);
   const [autoSpeed, setAutoSpeed] = useState(400);
   const [autoRunning, setAutoRunning] = useState(false);
+  const { isMobile: isPhone } = useViewport();
   const isRunning = autoRunning || mode === "running" || mode === "stepping";
   const [saveStatus, setSaveStatus] = useState(null);
   const {
@@ -1793,7 +1795,7 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
   }, []);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: isPhone ? 10 : 14, paddingBottom: isPhone && executeSection === "run" ? PHONE_RUN_BAR_SPACE : undefined }}>
       {!isRunning && (
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {[
@@ -1825,7 +1827,7 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
       )}
 
       {executeSection === "run" && showRunSetup && !isRunning && (
-        <div style={{ maxWidth: 1120, margin: "0 auto" }}>
+        <div data-run-setup="" style={{ maxWidth: 1120, margin: "0 auto" }}>
           <ExperimentControls
             warmupPeriod={warmupPeriod} setWarmupPeriod={setWarmupPeriod}
             replications={replications} setReplications={setReplications}
@@ -2528,32 +2530,31 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
 
 
       {executeSection === "run" && !isRunning && (
-      <div style={{ background: C.cardBg, border: `1px solid ${C.border}`, borderRadius: 8, padding: 14, display: "flex", gap: 10, rowGap: 10, alignItems: "center", flexWrap: "wrap" }}>
-        {/* Validation status indicator — informational only, positioned first */}
-        <RunReadinessStatusButton runAdmission={runAdmission} onShowDetails={() => { setHideRunReadiness(false); setReadinessExpanded(true); }} />
-        <Btn variant="ghost" onClick={() => {
+        <IdleToolbar phone={isPhone} settings={runSettings}
+          status={<RunReadinessStatusButton runAdmission={runAdmission} onShowDetails={() => { setHideRunReadiness(false); setReadinessExpanded(true); }} />}
+          check={<Btn variant="ghost" onClick={() => {
           const issues = checkModel(model);
           setModelCheckerIssues(issues);
           setModelCheckerOpen(true);
         }}
         title="Run structural checks on this model">
           Check Model
-        </Btn>
-        <Btn variant="primary" onClick={initEngine} disabled={hasValidationErrors || runBusy} title="Reset simulation to initial state">⟳ Reset</Btn>
-        <Btn variant="success" onClick={doStep} disabled={mode === "done" || hasValidationErrors || runBusy}> Step</Btn>
-        <Btn variant={autoRunning ? "danger" : "amber"} onClick={toggleAuto} disabled={hasValidationErrors || runBusy}>{autoRunning ? "Stop Auto" : "Auto Run"}</Btn>
-        <SpeedControl speedMultiplier={speedMultiplier} setSpeedMultiplier={setSpeedMultiplier} />
-        {pauseControl}
-        <Btn variant="ghost" onClick={doRunAll} disabled={hasAdmissionErrors || runBusy || saveStatus?.state === 'saving' || saveInProgressRef.current}
+        </Btn>}
+          reset={<Btn variant="primary" onClick={initEngine} disabled={hasValidationErrors || runBusy} title="Reset simulation to initial state">⟳ Reset</Btn>}
+          step={<Btn variant="success" onClick={doStep} disabled={mode === "done" || hasValidationErrors || runBusy}> Step</Btn>}
+          auto={<Btn variant={autoRunning ? "danger" : "amber"} onClick={toggleAuto} disabled={hasValidationErrors || runBusy}>{autoRunning ? "Stop Auto" : "Auto Run"}</Btn>}
+          speed={<SpeedControl speedMultiplier={speedMultiplier} setSpeedMultiplier={setSpeedMultiplier} />}
+          pause={pauseControl}
+          batch={<Btn variant="ghost" onClick={doRunAll} disabled={hasAdmissionErrors || runBusy || saveStatus?.state === 'saving' || saveInProgressRef.current}
           title="Runs all replications at full speed without canvas animation — use Auto Run to watch entities move">
           {hasAdmissionErrors ? `✕ ${runAdmission.hardErrors.length} blocker${runAdmission.hardErrors.length !== 1 ? "s" : ""}` : "⚡ Batch Run"}
-        </Btn>
-        {canOpenResultsView && (
+        </Btn>}
+          viewResults={canOpenResultsView && (
           <Btn variant="ghost" onClick={() => onGoToResults?.()} title="View results in the Results section">
             View Results →
           </Btn>
         )}
-        <div style={{ position: "relative", display: "flex", gap: 6 }}>
+          exportMenu={<div style={{ position: "relative", display: "flex", gap: 6 }}>
           {/* Unified Export ▾ popover */}
           <Btn variant="ghost" onClick={() => setShowExportPopover(v => !v)} disabled={!canExportResults}>Export ▾</Btn>
           {showExportPopover && (
@@ -2574,14 +2575,10 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
               />
             </>
           )}
-        </div>
-        {batchActive && <Btn variant="danger" onClick={cancelBatch} disabled={batchStatus === "cancelling"}>Cancel Batch</Btn>}
-        {singleRunActive && <Btn variant="danger" onClick={cancelSingleRun} disabled={singleRunStatus === "cancelling"}>Cancel Run</Btn>}
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
-          <span style={{ fontSize: 11, color: C.muted, fontFamily: FONT, overflowWrap: "anywhere", minWidth: 0 }}>
-            {runSettingsText(runSettings)}
-          </span>
-          <div ref={runOverridesAnchorRef} style={{ position: "relative" }}>
+        </div>}
+          cancels={<>{batchActive && <Btn variant="danger" onClick={cancelBatch} disabled={batchStatus === "cancelling"}>Cancel Batch</Btn>}
+        {singleRunActive && <Btn variant="danger" onClick={cancelSingleRun} disabled={singleRunStatus === "cancelling"}>Cancel Run</Btn>}</>}
+          overrides={<div ref={runOverridesAnchorRef} style={{ position: "relative" }}>
             <Btn small variant={effectiveOverrides.length ? "primary" : "ghost"}
               title="Change parameter values for this run only — no experiment or scenario needed"
               onClick={() => {
@@ -2621,14 +2618,12 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
                 extraAlreadyAdded={activeExpOverrides.map(o => o.paramConfig.path)}
                 fillContainer />
             </ResponsivePanel>
-          </div>
-          <Btn small variant="ghost" onClick={() => setShowRunSetup(v => !v)}>{showRunSetup ? "▲ Hide" : "⚙ Setup"}</Btn>
-        </div>
-      </div>
+          </div>}
+          setup={<Btn small variant="ghost" onClick={() => setShowRunSetup(v => !v)}>{showRunSetup ? "▲ Hide" : "⚙ Setup"}</Btn>} />
       )}
 
       {executeSection === "run" && isRunning && (
-        <RunningToolbar doStep={doStep} mode={mode} runBusy={runBusy} autoRunning={autoRunning} toggleAuto={toggleAuto}
+        <RunningToolbar phone={isPhone} doStep={doStep} mode={mode} runBusy={runBusy} autoRunning={autoRunning} toggleAuto={toggleAuto}
           hasValidationErrors={hasValidationErrors} speedMultiplier={speedMultiplier} setSpeedMultiplier={setSpeedMultiplier}
           liveFlags={liveFlags} batchActive={batchActive} cancelBatch={cancelBatch} batchStatus={batchStatus}
           singleRunActive={singleRunActive} cancelSingleRun={cancelSingleRun} singleRunStatus={singleRunStatus} settings={runSettings} pauseControl={pauseControl}

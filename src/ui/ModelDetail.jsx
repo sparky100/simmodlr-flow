@@ -166,7 +166,7 @@ const ModelDetail=({modelId,modelData,onBack,onRefresh,onLatestVersionChange,ove
   const [starterGuideDismissed,setStarterGuideDismissed]=useState(()=>{
     try { return localStorage.getItem(`des_starter_${modelId}`) === "1"; } catch { return false; }
   });
-  const { width: viewportWidth, isMobile: _vpMobile, isCompact: _vpCompact } = useViewport();
+  const { isMobile: isMobileLayout, isCompact: isCompactLayout } = useViewport();
   const [showMoreTabs,setShowMoreTabs]=useState(false);
   const [currentVersion,setCurrentVersion]=useState(null);
   const [currentVersionId,setCurrentVersionId]=useState(null);
@@ -629,8 +629,6 @@ const ModelDetail=({modelId,modelData,onBack,onRefresh,onLatestVersionChange,ove
     ...(isOwner?[{id:"access",label:"Access",primaryTab:"access",tabs:["access"]}]:[]),
     ...(isOwner?[{id:"versions",label:"Versions",primaryTab:"versions",tabs:["versions"]}]:[]),
   ];
-  const isMobileLayout = viewportWidth < 720;
-  const isCompactLayout = viewportWidth >= 720 && viewportWidth < 1024;
   const DISPLAY_MODES = isMobileLayout
       ? [
         {id:"overview",label:"Overview",primaryTab:"overview",tabs:["overview"]},
@@ -752,7 +750,7 @@ const ModelDetail=({modelId,modelData,onBack,onRefresh,onLatestVersionChange,ove
   );
   const runCountValue = model.statsLoading || model.statsError ? "—" : model.stats?.runs ?? 0;
   return (
-    <div style={{display:"flex",flexDirection:"column",height:"100dvh",background:C.bg}}>
+    <div style={{display:"flex",flexDirection:"column",flex:"1 1 0",minHeight:0,background:C.bg}}>
       {!executeRunning && (
       <>
       <ModelDetailHeader
@@ -760,7 +758,7 @@ const ModelDetail=({modelId,modelData,onBack,onRefresh,onLatestVersionChange,ove
         saved={saveSeq > 0} saveError={saveError} discardConfirm={discardConfirm} setDiscardConfirm={setDiscardConfirm}
         canUndo={canUndo} canRedo={canRedo} currentVersion={currentVersion}
         onBack={handleBack} onUndo={undo} onRedo={redo} onSave={save} onDiscard={discard}
-        onHelpOpen={overrides.onHelpOpen}
+        onHelpOpen={overrides.onHelpOpen} tab={tab} isOwner={isOwner} onOpenTab={setTab} onOpenAssistant={()=>{setAiAction("explain");setAiSeq(s=>s+1);}}
       />
       <ModelTabBar
         tab={tab} setTab={setTab}
@@ -789,12 +787,12 @@ const ModelDetail=({modelId,modelData,onBack,onRefresh,onLatestVersionChange,ove
       />
       </>
       )}
-      {executeRunning && <div style={{ padding: SPACE.sm, background: C.surface }}>
+      {executeRunning && (dirty || visualPending || saving || saveError || (saveSeq > 0 && !isMobileLayout)) && <div style={{ padding: SPACE.sm, background: C.surface }}>
         <SaveBanner canEdit={canEdit} dirty={dirty} visualPending={visualPending} saving={saving} saved={saveSeq > 0} saveError={saveError} discardConfirm={discardConfirm} setDiscardConfirm={setDiscardConfirm} onSave={save} onDiscard={discard}/>
       </div>}
       <div style={{flex:1,display:"flex",flexDirection:"row",overflow:"hidden"}}>
       <div style={{flex:1,overflowY:"auto",padding:"clamp(12px,2vw,20px)"}}>
-        {["overview","execute","results"].includes(tab)&&(
+        {["overview","execute","results"].includes(tab)&&!(isMobileLayout&&tab==="execute")&&(
           <ModelHealthPanel
             validation={healthValidation}
             isStarterBlank={isStarterBlank}
@@ -855,7 +853,7 @@ const ModelDetail=({modelId,modelData,onBack,onRefresh,onLatestVersionChange,ove
                       value={model.name||""}
                       onChange={e=>setField("name",e.target.value)}
                       placeholder="Model name"
-                      style={{background:"transparent",border:"none",borderBottom:`2px solid ${C.border}`,borderRadius:0,color:C.text,fontFamily:SANS,fontSize:22,fontWeight:700,padding:"4px 0",flex:1,minWidth:0}}
+                      style={{background:"transparent",border:"none",borderBottom:`2px solid ${C.border}`,borderRadius:0,color:C.text,fontFamily:SANS,fontSize:isMobileLayout?17:22,fontWeight:700,padding:"4px 0",flex:1,minWidth:0}}
                       onFocus={e=>e.target.style.borderBottomColor=C.accent}
                       onBlur={e=>e.target.style.borderBottomColor=C.border}
                     />
@@ -896,7 +894,7 @@ const ModelDetail=({modelId,modelData,onBack,onRefresh,onLatestVersionChange,ove
                       onChange={e=>setField("notes",e.target.value)}
                       placeholder="Internal notes — assumptions, caveats, context for collaborators. Markdown supported (#, **bold**, *italic*, lists, `code`, tables). Not shown in the Model Library."
                       rows={4}
-                      autoFocus
+                      autoFocus={!isMobileLayout}
                       style={{background:"transparent",border:"none",borderBottom:`1px solid ${C.border}`,borderRadius:0,color:C.muted,fontFamily:SANS,fontSize:14,lineHeight:1.8,padding:"8px 0",width:"100%",resize:"vertical"}}
                       onFocus={e=>e.target.style.borderBottomColor=C.accent}
                       onBlur={e=>e.target.style.borderBottomColor=C.border}
@@ -927,9 +925,9 @@ const ModelDetail=({modelId,modelData,onBack,onRefresh,onLatestVersionChange,ove
               return (
                 <div style={{display:"flex",flexDirection:"column",gap:8}}>
                   <div style={{fontSize:11,fontWeight:700,color:C.muted,fontFamily:FONT,letterSpacing:"1px",textTransform:"uppercase"}}>Last Run</div>
-                  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(120px,1fr))",gap:8}}>
-                    {metrics.map(m=>(
-                      <div key={m.label} style={{background:C.panel,border:`1px solid ${C.border}`,borderRadius:6,padding:"10px 12px"}}>
+                  <div style={{display:"grid",gridTemplateColumns:`repeat(${isMobileLayout?2:metrics.length},minmax(0,1fr))`,gap:8}}>
+                    {metrics.map((m,i)=>(
+                      <div key={m.label} style={{gridColumn:isMobileLayout&&metrics.length%2===1&&i===metrics.length-1?"span 2":undefined,background:C.panel,border:`1px solid ${C.border}`,borderRadius:6,padding:"10px 12px"}}>
                         <div style={{fontSize:10,color:C.muted,fontFamily:FONT,letterSpacing:"0.8px",marginBottom:4}}>{m.label.toUpperCase()}</div>
                         <div style={{fontSize:16,fontWeight:700,color:C.text,fontFamily:FONT}}>{m.fmt(m.value)}</div>
                       </div>
@@ -1281,7 +1279,7 @@ const ModelDetail=({modelId,modelData,onBack,onRefresh,onLatestVersionChange,ove
                       aria-label="Saved run"
                       value={selectedResultsRunId}
                       onChange={e=>loadResultsRun(e.target.value)}
-                      style={{minWidth:260,background:C.bg,border:`1px solid ${C.border}`,borderRadius:4,color:C.text,fontFamily:FONT,fontSize:12,padding:"6px 8px"}}
+                      style={{flex:"1 1 200px",minWidth:0,maxWidth:"100%",background:C.bg,border:`1px solid ${C.border}`,borderRadius:4,color:C.text,fontFamily:FONT,fontSize:12,padding:"6px 8px"}}
                     >
                       {historyRows.filter(hasResultsPayload).map(row=>{
                         const dt=new Date(row.ran_at);

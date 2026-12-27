@@ -29,12 +29,13 @@ import { useViewport } from "../shared/hooks.js";
 import { useTheme } from "../shared/ThemeContext.jsx";
 import { useFitNodeRef } from "../shared/useFitNodeRef.js";
 import { SectionPanelNode, SectionPanelControlsNode } from "./SectionPanelNode.jsx";
-import { SANS, SPACE, RADIUS, TYPO } from "../shared/tokens.js";
+import { SANS, SPACE, RADIUS, SHADOW, TYPO } from "../shared/tokens.js";
 
 // Nothing docks below the Draw canvas the way Execute's BottomPanel does —
 // just its own container margin/padding, so this is much smaller than
 // ExecuteCanvas's 64px reserved-bottom (space for a collapsed BottomPanel bar).
 const DRAW_CANVAS_RESERVED_BOTTOM = 24;
+const PHONE_FIT_PADDING = 0.08;
 
 function colorForNodeType(type, C) {
   return { source: C.green, queue: C.cEvent, activity: C.purple, sink: C.red, container: C.amber }[type] || C.accent;
@@ -494,14 +495,14 @@ function CanvasControls({ toolbarEl, canEdit, onResetLayout, onTidySections, ove
             <button type="button" aria-pressed={sectionsView} style={{ ...panelBtnStyle, borderRadius: "0 4px 4px 0", borderLeft: "none", background: sectionsView ? `${C.accent}22` : panelBtnStyle.background, color: sectionsView ? C.accent : panelBtnStyle.color }} onClick={onOverview}>Sections</button>
           </div>
         )}
-        <button
+        {!phoneTools && <button
           type="button"
           style={panelBtnStyle}
           title="Fit all nodes within the canvas viewport"
           onClick={() => fitView({ padding: 0.15, duration: 300 })}
         >
           ⊡ Fit
-        </button>
+        </button>}
         {canEdit && onTidySections && hasSections && (
           <button
             type="button"
@@ -527,7 +528,7 @@ function CanvasControls({ toolbarEl, canEdit, onResetLayout, onTidySections, ove
             ↺ Layout
           </button>
         )}
-        <button
+        {!phoneTools && <button
           type="button"
           style={panelBtnStyle}
           title="Show canvas shortcuts"
@@ -535,13 +536,29 @@ function CanvasControls({ toolbarEl, canEdit, onResetLayout, onTidySections, ove
           onClick={() => setShowShortcuts(prev => !prev)}
         >
           ? Keys
-        </button>
+        </button>}
     </>
   );
 
   return (
     <>
       {toolbarEl && createPortal(tools, toolbarEl)}
+      {/* On a phone Fit floats over the canvas, so it is always one tap away. */}
+      {phoneTools && (
+        <Panel position="bottom-right">
+          <button
+            type="button"
+            aria-label="Fit the whole model on screen"
+            onClick={() => fitView({ padding: PHONE_FIT_PADDING, duration: 300 })}
+            style={{
+              ...panelBtnStyle, background: C.accent, border: "none", borderRadius: 24, boxShadow: SHADOW.dropdown,
+              color: C.bg, fontSize: 13, fontWeight: 700, minHeight: 48, padding: "0 18px",
+            }}
+          >
+            ⊡ Fit
+          </button>
+        </Panel>
+      )}
       {showShortcuts && (
         <Panel position="bottom-center">
           <div style={{
@@ -686,6 +703,13 @@ export function FlowDiagramReactFlow({
       window.removeEventListener("orientationchange", measure);
     };
   }, []);
+  // On a phone, adding or removing something re-fits, so the change is on screen.
+  const nodeCount = graph.nodes?.length ?? 0;
+  useEffect(() => {
+    if (!isMobileView || !reactFlowInstance) return undefined;
+    const timer = setTimeout(() => reactFlowInstance.fitView({ padding: PHONE_FIT_PADDING, duration: 0 }), 100);
+    return () => clearTimeout(timer);
+  }, [isMobileView, reactFlowInstance, nodeCount]);
   const suppressViewportSyncRef = useRef(true);
   const nodeClickHandledRef = useRef(false);
   const boxSelectingRef = useRef(false);
@@ -878,7 +902,7 @@ export function FlowDiagramReactFlow({
         aria-label="Canvas tools"
         style={{
           alignItems: "center", background: C.surface, borderBottom: `1px solid ${C.border}`,
-          display: "flex", flex: "none", flexWrap: "wrap", gap: 5, padding: "5px 8px",
+          display: "flex", flex: "none", flexWrap: isMobileView ? "nowrap" : "wrap", overflowX: isMobileView ? "auto" : undefined, gap: 5, padding: "5px 8px",
         }}
       />
       <div ref={canvasRef} style={{ flex: 1, minHeight: 0, position: "relative" }}>
@@ -890,7 +914,7 @@ export function FlowDiagramReactFlow({
         onInit={instance => {
           setReactFlowInstance(instance);
           // A phone shows the whole model first; the saved view is sized for a desktop canvas.
-          if (isMobileView) instance?.fitView?.({ padding: 0.1, duration: 0 });
+          if (isMobileView) instance?.fitView?.({ padding: PHONE_FIT_PADDING, duration: 0 });
           const initialZoom = instance?.getViewport?.().zoom;
           if (typeof initialZoom === "number") setZoomCollapsed(initialZoom < ZOOM_DETAIL_MIN);
         }}
@@ -905,7 +929,7 @@ export function FlowDiagramReactFlow({
         deleteKeyCode={null}
         elementsSelectable
         edgesFocusable={canEdit}
-        selectionOnDrag={canEdit}
+        selectionOnDrag={canEdit && !isMobileView}
         // Without this, React Flow's default selectionKeyCode of 'Shift' turns
         // Shift+click ON A NODE into a zero-pixel rubber-band selection that
         // wipes the existing selection and swallows the click before
@@ -913,7 +937,8 @@ export function FlowDiagramReactFlow({
         // Shift/Ctrl/Cmd+click all toggle uniformly through onNodeClick.
         selectionKeyCode={null}
         selectionMode={ReactFlowSelectionMode.Partial}
-        panOnDrag={canEdit ? [1, 2] : true}
+        // One finger pans on a phone; box-select needs a mouse.
+        panOnDrag={canEdit && !isMobileView ? [1, 2] : true}
         panActivationKeyCode="Space"
         multiSelectionKeyCode={["Shift", "Control", "Meta"]}
         panOnScroll
@@ -1005,7 +1030,8 @@ export function FlowDiagramReactFlow({
           onNodesMove?.(movedPositions);
         }}
         onMoveEnd={(_, viewport) => {
-          if (projected) return;
+          // Looking around on a phone must not overwrite the view saved for a desktop canvas.
+          if (projected || isMobileView) return;
           if (suppressViewportSyncRef.current) {
             suppressViewportSyncRef.current = false;
             return;
@@ -1019,7 +1045,7 @@ export function FlowDiagramReactFlow({
       >
         <SelectionRectSuppressor />
         <Background color={C.border} gap={24} size={1} />
-        <Controls showInteractive={false} />
+        <Controls showInteractive={false} showFitView={!isMobileView} />
         {!isMobileView && <MiniMap
           pannable
           zoomable

@@ -901,12 +901,12 @@ export function AiGeneratedModelPanel({ model, canEdit, onApplyModel, onSaveMode
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : layoutColumns, gap: 16, alignItems: "stretch", flex: 1, minHeight: 0, overflow: "hidden" }}>
       {showConversation && (
       <section aria-label="Describe conversation" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, height: "100%", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 8, overflow: "hidden" }}>
-        <div style={{ padding: 14, borderBottom: `1px solid ${C.border}` }}>
+        {!isMobile && <div style={{ padding: 14, borderBottom: `1px solid ${C.border}` }}>
           <SH label="Describe" />
           <div style={{ color: C.muted, fontFamily: FONT, fontSize: 12, lineHeight: 1.6, marginTop: 4 }}>
             Describe the system you want to build, or explain what you want changed.
           </div>
-        </div>
+        </div>}
         <div ref={chatScrollRef} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10, padding: 14, overflowY: "auto" }}>
           {openingMessage && <Bubble role="assistant" content={openingMessage} />}
           {history.map((turn, index) => {
@@ -948,13 +948,13 @@ export function AiGeneratedModelPanel({ model, canEdit, onApplyModel, onSaveMode
           {error && <div role="alert"><InfoBox color={C.red}>{error}</InfoBox>{rawErrorText ? <details style={{marginTop:6,cursor:"pointer"}}><summary style={{fontSize:11,color:C.muted,fontFamily:FONT}}>Show raw AI response ({rawErrorText.length} chars)</summary><pre style={{fontSize:10,fontFamily:"monospace",lineHeight:1.4,maxHeight:200,overflow:"auto",padding:8,background:C.bg,border:`1px solid ${C.border}`,borderRadius:4,whiteSpace:"pre-wrap",wordBreak:"break-all",marginTop:4}}>{rawErrorText}</pre></details> : null}</div>}
           <div />
         </div>
-        <div ref={inputAreaRef} style={{ padding: 14, borderTop: `1px solid ${C.border}`, display: "grid", gridTemplateColumns: "1fr auto auto", gap: 8, alignItems: "end" }}>
+        <div ref={inputAreaRef} style={{ padding: isMobile ? 8 : 14, flexShrink: 0, borderTop: `1px solid ${C.border}`, display: "grid", gridTemplateColumns: "1fr auto auto", gap: 8, alignItems: "end" }}>
           <Field
             label="Describe or refine"
             value={draft}
             onChange={setDraft}
             multiline
-            rows={3}
+            rows={isMobile ? 2 : 3}
             placeholder={correctionMode ? "Describe what's wrong or what needs changing" : "e.g. Add another doctor to triage, or build a post office with 2 clerks and a single queue"}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && draft.trim() && !loading && canEdit) {

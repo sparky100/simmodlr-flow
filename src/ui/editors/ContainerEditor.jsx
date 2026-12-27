@@ -21,7 +21,7 @@ const ContainerEditor = ({ containers, onChange }) => {
         </div>
         <Btn variant="primary" onClick={add}>+ Add Container</Btn>
       </div>
-      <InfoBox color={C.accent}>
+      <InfoBox help color={C.accent}>
         A container is a named continuous-level store (tank, buffer, inventory).{" "}
         <strong style={{ color: C.accent }}>FILL</strong> adds to it (B-event);{" "}
         <strong style={{ color: C.accent }}>DRAIN</strong> subtracts when level ≥ amount (C-event);{" "}
@@ -43,7 +43,7 @@ const ContainerEditor = ({ containers, onChange }) => {
           background: C.surface, border: `1px solid ${C.border}`, borderRadius: 6,
           padding: 10, display: "flex", flexDirection: "column", gap: 8,
         }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <input
               value={ct.id}
               onChange={e => upd(i, "id", e.target.value)}

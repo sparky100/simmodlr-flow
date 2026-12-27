@@ -92,14 +92,16 @@ export function WelcomeDialog({ onCreateModel, onOpenLibrary, onHelp, onExportSc
         style={{
           background: C.panel,
           borderRadius: 12,
-          padding: 28,
+          padding: isMobile ? 16 : 28,
+          maxHeight: "95dvh",
+          overflowY: "auto",
           width: 560,
           maxWidth: "95vw",
           fontFamily: FONT,
           boxShadow: "0 8px 32px rgba(0,0,0,0.28)",
         }}
       >
-        <div style={{ marginBottom: 20 }}>
+        <div style={{ marginBottom: isMobile ? 12 : 20 }}>
           <div
             id="welcome-dialog-title"
             style={{ fontSize: 18, fontWeight: 700, color: C.text, marginBottom: 6 }}
@@ -127,7 +129,7 @@ export function WelcomeDialog({ onCreateModel, onOpenLibrary, onHelp, onExportSc
                 background: C.bg,
                 border: `1px solid ${opt.accent ? C.accent : C.border}`,
                 borderRadius: 8,
-                padding: "14px 16px",
+                padding: isMobile ? "10px 12px" : "14px 16px",
                 cursor: "pointer",
                 textAlign: "left",
                 fontFamily: FONT,
@@ -143,17 +145,17 @@ export function WelcomeDialog({ onCreateModel, onOpenLibrary, onHelp, onExportSc
                 e.currentTarget.style.borderColor = opt.accent ? C.accent : C.border;
               }}
             >
-              <span style={{ color: opt.accent ? C.accent : C.text, lineHeight: 1, marginBottom: 4 }}>{opt.icon}</span>
+              {!isMobile && <span style={{ color: opt.accent ? C.accent : C.text, lineHeight: 1, marginBottom: 4 }}>{opt.icon}</span>}
               <span style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{opt.heading}</span>
               <span style={{ fontSize: 11, color: C.accent, fontWeight: 600, marginBottom: 2 }}>
                 {opt.friendly}
               </span>
-              <span style={{ fontSize: 11, color: C.muted, lineHeight: 1.5 }}>{opt.guidance}</span>
+              {!isMobile && <span style={{ fontSize: 11, color: C.muted, lineHeight: 1.5 }}>{opt.guidance}</span>}
             </button>
           ))}
         </div>
 
-        <div style={{ marginTop: 18, display: "flex", justifyContent: "flex-end" }}>
+        <div style={{ marginTop: isMobile ? 10 : 18, display: "flex", justifyContent: "flex-end" }}>
           <Btn variant="ghost" onClick={onClose}>
             Skip for now — browse the library
           </Btn>

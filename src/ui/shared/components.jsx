@@ -2,6 +2,7 @@
 import React, { Component, useEffect, useId, useState, useRef, useMemo, useCallback } from "react";
 import { SPACE, RADIUS, TYPO, alpha } from "./tokens.js";
 import { useTheme, PALETTES } from "./ThemeContext.jsx";
+import { useViewport } from "./hooks.js";
 import { DISTRIBUTIONS, normalizeDistributionName } from "../../engine/distributions.js";
 import { mergePeriods, compileArrivalRatePeriods } from "../../engine/schedule-pattern.js";
 import { DIST_GROUPS, DIST_HELP, getDistGroup, validateDistParams } from "./DistHelp.js";
@@ -215,9 +216,18 @@ const SH=({label,color,children})=>{
     </div>
   );
 };
-const InfoBox=({color,children})=>{
+// `help` marks an explanation of the page rather than a message about the model;
+// on a phone it folds to one line so the page's content comes first.
+const InfoBox=({color,children,help=false})=>{
   const {C,FONT}=useTheme();
+  const {isMobile}=useViewport();
   const c=color??C.muted;
+  if(help&&isMobile)return (
+    <details style={{fontSize:11,color:C.muted,fontFamily:FONT,lineHeight:1.8}}>
+      <summary data-tap="" style={{cursor:"pointer",display:"flex",alignItems:"center",gap:6,fontWeight:600}}><span aria-hidden="true">ⓘ</span>What is this?</summary>
+      <div style={{background:alpha(c,0.06),border:`1px solid ${alpha(c,0.2)}`,borderRadius:RADIUS.md,padding:`${SPACE.sm+2}px ${SPACE.md+2}px`}}>{children}</div>
+    </details>
+  );
   return <div style={{background:alpha(c,0.06),border:`1px solid ${alpha(c,0.2)}`,borderRadius:RADIUS.md,padding:`${SPACE.sm+2}px ${SPACE.md+2}px`,fontSize:11,color:C.muted,fontFamily:FONT,lineHeight:1.8}}>{children}</div>;
 };
 const Empty=({icon,msg,action})=>{

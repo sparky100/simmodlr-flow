@@ -1,9 +1,11 @@
 // ui/ModelHealthPanel.jsx — Model health summary: status badge, issue chips, action hints
 import { alpha } from "./shared/tokens.js";
 import { useTheme } from "./shared/ThemeContext.jsx";
+import { useViewport } from "./shared/hooks.js";
 
 export function ModelHealthPanel({ validation, isStarterBlank, setTab }) {
   const { C, FONT } = useTheme();
+  const { isMobile } = useViewport();
   const blockers = validation.errors || [];
   const warnings = validation.warnings || [];
   const hasBlockers = blockers.length > 0;
@@ -17,6 +19,26 @@ export function ModelHealthPanel({ validation, isStarterBlank, setTab }) {
       : hasWarnings
         ? "This model can run, but a few things are worth checking before you rely on the results."
         : "No major issues found — ready to run.";
+
+  // A phone gets one line, and nothing at all when there is nothing to say.
+  if (isMobile && !isGettingStarted) {
+    if (!hasBlockers && !hasWarnings) return null;
+    const color = hasBlockers ? C.red : C.amber;
+    const n = hasBlockers ? blockers.length : warnings.length;
+    return (
+      <section aria-label="Model health" style={{ marginBottom: 10 }}>
+        <button type="button" data-tap="" onClick={() => setTab("validate")} title={healthMsg}
+          style={{
+            display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "0 12px",
+            background: alpha(color, 0.1), border: `1px solid ${alpha(color, 0.35)}`, borderRadius: 6,
+            color, cursor: "pointer", fontFamily: FONT, fontSize: 12, fontWeight: 700,
+          }}>
+          <span style={{ flex: 1 }}>{n} {hasBlockers ? "error" : "warning"}{n === 1 ? "" : "s"}{hasBlockers ? " to fix before running" : " to check"}</span>
+          <span aria-hidden="true">›</span>
+        </button>
+      </section>
+    );
+  }
 
   return (
     <section

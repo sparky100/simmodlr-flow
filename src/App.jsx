@@ -36,6 +36,7 @@ import DashboardView                        from "./ui/share/DashboardView.jsx";
 import { PublicModelPage }                 from "./ui/public/PublicModelPage.jsx";
 import { PublicGallery }                   from "./ui/public/PublicGallery.jsx";
 import { fetchPublishedModel, buildPublishedSchedulesMap } from "./db/published.js";
+import { useViewport }                      from "./ui/shared/hooks.js";
 import { AdminPanel }                       from "./ui/AdminPanel.jsx";
 import { UserSettingsPanel }               from "./ui/UserSettingsPanel.jsx";
 
@@ -121,6 +122,7 @@ export default function App({ onThemeChange }){
   const [models,setModels]=useState([])
   const [libraryTab,setLibraryTab]=useState('my')
   const [openId,setOpenId]=useState(null)
+  const {isMobile:isPhone}=useViewport()
   const [showAdmin,setShowAdmin]=useState(false)
   const [loading,setLoading]=useState(true)
   const [error,setError]=useState('')
@@ -739,16 +741,17 @@ export default function App({ onThemeChange }){
     const parentModel = model?.parentModelId ? models.find(m => m.id === model.parentModelId) : null;
     const childScenarios = models.filter(m => m.parentModelId === openId);
     return(
-      <div style={{background:C.bg,minHeight:'100vh'}}>
+      <div style={isViewer ? {background:C.bg,minHeight:'100vh'} : {background:C.bg,height:'100dvh',display:'flex',flexDirection:'column',overflow:'hidden'}}>
         <style>{`*{box-sizing:border-box;margin:0;padding:0;}@import url('${GOOGLE_FONT_URL}');@keyframes spin{to{transform:rotate(360deg)}}`}</style>
-        <AppNavBar
+        {/* An open model has its own one-row header on a phone, so the app bar steps aside. */}
+        {(isViewer || !isPhone) && <AppNavBar
           profile={profile} isAdmin={isAdmin} isAdminActive={false}
           onHelpOpen={() => setHelpOpen(true)}
           onSettings={() => { setOpenId(null); setLocalModel(null); setShowSettings(true); }}
           onAdmin={() => { setOpenId(null); setLocalModel(null); setShowAdmin(true); }}
           onSignOut={signOut}
           userId={uid ?? null} currentPage={`model/${openId}`}
-        />
+        />}
         <ErrorBoundary
           title="Model view crashed"
           message="This model could not render. Return to the library and reopen it."
