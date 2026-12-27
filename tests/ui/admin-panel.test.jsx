@@ -136,6 +136,15 @@ describe('AdminPanel', () => {
 describe('LLM settings — model for building models', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
+  it('buildLlmConfigValue changes only the per-feature models this app lists', () => {
+    const fields = { provider: 'anthropic', model: 'm', temperature: 0.3, maxTokensPerRun: 450, rateLimitPerHour: 25, buildModel: '' };
+    const stored = { featureModels: { help: 'old', classify: 'lens-pick' } };
+    expect(buildLlmConfigValue(stored, { ...fields, featureModels: { help: 'haiku', results: '' } }).featureModels)
+      .toEqual({ help: 'haiku', classify: 'lens-pick' });
+    expect(buildLlmConfigValue({ featureModels: { help: 'old' } }, { ...fields, featureModels: { help: '' } })).not.toHaveProperty('featureModels');
+    expect(buildLlmConfigValue(stored, fields).featureModels).toEqual(stored.featureModels);
+  });
+
   it('buildLlmConfigValue keeps stored fields the form does not edit and clears an unset build model', () => {
     const fields = { provider: 'anthropic', model: 'claude-haiku-5-5', temperature: 0.3, maxTokensPerRun: 8192, rateLimitPerHour: 25 };
     expect(buildLlmConfigValue({ otherAppSetting: 1, buildModel: 'claude-sonnet-5-5' }, { ...fields, buildModel: '' }))

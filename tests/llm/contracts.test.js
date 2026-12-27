@@ -4,6 +4,8 @@ import {
   LLM_RESPONSE_FORMATS,
   LLM_TASKS,
   buildLlmRequest,
+  featureForKind,
+  LLM_FEATURES,
 } from "../../src/llm/contracts.js";
 
 describe("LLM provider-neutral contract", () => {
@@ -54,5 +56,19 @@ describe("LLM provider-neutral contract", () => {
     expect(request.responseFormat).toBe(LLM_RESPONSE_FORMATS.TEXT);
     expect(request.maxTokens).toBe(450);
     expect(request.messages).toEqual([{ role: "user", content: "hello" }]);
+  });
+
+  it("tags a request with its feature, from the prompt kind, and leaves model building untagged", () => {
+    const msgs = [{ role: "user", content: "hi" }];
+    expect(buildLlmRequest({ kind: "help-assistant", messages: msgs }).feature).toBe("help");
+    expect(buildLlmRequest({ kind: "explainResults", messages: msgs }).feature).toBe("results");
+    expect(buildLlmRequest({ kind: LLM_TASKS.MODEL_BUILDER, messages: msgs })).not.toHaveProperty("feature");
+    expect(featureForKind("something-new")).toBeUndefined();
+  });
+
+  it("gives every feature a plain label and no prompt kind twice", () => {
+    const kinds = LLM_FEATURES.flatMap(f => f.kinds);
+    expect(new Set(kinds).size).toBe(kinds.length);
+    for (const f of LLM_FEATURES) expect(f.label).toMatch(/^[A-Z][A-Za-z -]+$/);
   });
 });
