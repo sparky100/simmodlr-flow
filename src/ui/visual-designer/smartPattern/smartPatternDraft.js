@@ -12,6 +12,8 @@ import { staffQuestion } from "./smartPatternFit.js";
 import { anchorSentence, whichOneQuestion } from "./smartPatternContext.js";
 import { validateModel } from "../../../engine/validation.js";
 import { applyChangesOnly, CHANGES_ONLY_RULE } from "./smartPatternPatch.js";
+import { matchStandardPattern, runStandardPattern } from "./smartPatternRecipes.js";
+import { repairPriorityLink } from "./smartPatternRepair.js";
 
 export const SMART_PATTERN_ID = "smart-pattern";
 const MAX_MODEL_RETRIES = 2;
@@ -78,6 +80,12 @@ const asText = (v) => (Array.isArray(v) ? v.filter(Boolean).join("\n") : (typeof
  *   | { type: "error", message: string }>}
  */
 export async function draftSmartChange({ model, turns = [], text, anchor = null, client = defaultClient }) {
+  // A request that is just a standard pattern on the selected card runs Add pattern's own code (no AI).
+  const standard = matchStandardPattern(text, anchor);
+  if (standard) {
+    const done = runStandardPattern(model, anchor, standard);
+    if (done) return done;
+  }
   const system = client.system();
   const note = anchorSentence(model, anchor) || anchorNote(anchor);
   const userText = [expandReply(text, turns), note, isEmptyModel(model) ? EMPTY_MODEL_NOTE : "", SMART_RULES].filter(Boolean).join("\n\n");
@@ -129,6 +137,9 @@ export async function draftSmartChange({ model, turns = [], text, anchor = null,
 
   const built = response.changesOnly ? applyChangesOnly(model, response) : response.proposedModel;
   let proposal = unwrapProposedModel(sanitiseRawModel(built));
+  const repairs = [];
+  const mend = () => { const r = repairPriorityLink(proposal); proposal = r.model; repairs.push(...r.notes); };
+  mend();
   // Before putting new staff in place of whoever runs the service now, ask who that is (once).
   const staffAsk = staffQuestion(model, proposal, turns);
   if (staffAsk) return { type: "clarify", question: staffAsk, asked: "staff" };
@@ -137,14 +148,17 @@ export async function draftSmartChange({ model, turns = [], text, anchor = null,
   let validation = validateModel(proposal);
   for (let i = 0; i < MAX_MODEL_RETRIES && validation.errors?.length; i++) {
     const detail = validation.errors.map(e => `[${e.code}] ${e.message}`).join("\n");
-    messages = [...messages, { role: "user", content: `Fix these model errors. Return only the items you change, each complete, with changesOnly true:\n\n${detail}` }];
+    const current = JSON.stringify({ entityTypes: proposal.entityTypes, queues: proposal.queues });
+    messages = [...messages, { role: "user", content: `Fix these model errors. Return only the items you change, each complete (every field, with its existing id), with changesOnly true:\n\n${detail}\n\nThe customer types and queues as they are now:\n${current}` }];
     let next;
     try { next = await client.call(system, messages); } catch { break; }
     if (!next?.proposedModel) break;
     response = next;
     proposal = unwrapProposedModel(sanitiseRawModel(next.changesOnly ? applyChangesOnly(proposal, next) : next.proposedModel));
+    mend();
     validation = validateModel(proposal);
     messages = [...messages, { role: "assistant", content: JSON.stringify({ intent: next.intent, proposedModel: next.proposedModel }) }];
   }
-  return { type: "proposal", proposal, explanation: response.explanation || "", validation };
+  const explanation = [response.explanation || "", ...repairs].filter(Boolean).join(" ");
+  return { type: "proposal", proposal, explanation, validation };
 }

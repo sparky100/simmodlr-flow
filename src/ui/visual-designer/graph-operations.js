@@ -71,7 +71,7 @@ function uniqueName(base, existingNames) {
   return name;
 }
 
-function addPriorityAttribute(model, customer) {
+export function addPriorityAttribute(model, customer) {
   // Same mix as the Priority queue section: 20% urgent (1), 80% routine (2); lower is served first.
   const entityTypes = (model.entityTypes || []).map(type => {
     if (type.name !== customer || (type.attrDefs || []).some(attr => attr.name === "priority")) return type;
@@ -127,6 +127,11 @@ const PATTERN_FITS = Object.freeze({
 });
 
 /** What each pattern changes, for hints in the Add pattern list: "" when it never uses a selection. */
+/** True when the pattern changes this kind of selected card in place (queue, service or exit). */
+export function patternFitsNodeType(patternId, nodeType) {
+  return !!PATTERN_FITS[patternId]?.types.includes(nodeType);
+}
+
 export function patternSelectionHint(patternId) {
   const fit = PATTERN_FITS[patternId];
   return fit ? `Select ${fit.words} to change it, or it adds its own copy` : "";
