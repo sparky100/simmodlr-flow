@@ -21,6 +21,23 @@ function findIndex(list, next) {
   return -1;
 }
 
+const attrKey = (a) => String(a?.id ?? a?.name ?? "").trim().toLowerCase();
+
+/**
+ * An item the AI sends for something that already exists is laid over the original, so a reply that
+ * leaves out a field (the name, the role) does not wipe it. A list of attributes keeps the ones not mentioned.
+ */
+function mergeItem(old, next) {
+  if (!old || typeof old !== "object" || !next || typeof next !== "object" || Array.isArray(next)) return next;
+  const merged = { ...old, ...next };
+  if (Array.isArray(old.attrDefs) && Array.isArray(next.attrDefs)) {
+    const mentioned = new Set(next.attrDefs.map(a => attrKey(a)));
+    const byName = new Set(next.attrDefs.map(a => String(a?.name ?? "").trim().toLowerCase()));
+    merged.attrDefs = [...old.attrDefs.filter(a => !mentioned.has(attrKey(a)) && !byName.has(String(a?.name ?? "").trim().toLowerCase())), ...next.attrDefs];
+  }
+  return merged;
+}
+
 /**
  * Lay the AI's changed items over the user's model.
  * @param {object} model the user's model as it is now
@@ -40,7 +57,7 @@ export function applyChangesOnly(model = {}, response = {}) {
     out[part] = out[part].filter(x => !gone.some(g => same(g, keyOf(x)) || (nameOf(x) != null && same(g, nameOf(x)))));
     for (const next of Array.isArray(source[part]) ? source[part] : []) {
       const i = findIndex(out[part], next);
-      if (i >= 0) out[part][i] = next; else out[part].push(next);
+      if (i >= 0) out[part][i] = mergeItem(out[part][i], next); else out[part].push(next);
     }
   }
   for (const part of SCALAR_PARTS) if (source[part]) out[part] = source[part];
