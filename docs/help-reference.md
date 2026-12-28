@@ -19,7 +19,7 @@ The app is called **Flow** (shown as "flow" in the header). It is part of the si
 | Define sub-tabs | Design → Define | **Entity Types**, **Queues**, **Model Data** (Skills, Containers, Distances, State Variables), **Bound Events**, **Conditional Events**, **Sections**, **Time & Schedules**, **Goals**, **Evidence**; **Data Sources** only when the experimental flag is on |
 | Run | Mode bar → Run | Views **Run**, **Experiments**, **Studies**; run controls, Run canvas, docked inspector, bottom panel |
 | Results | Mode bar → Results | Views **Summary**, **Log**, **Entities**, **History** |
-| Access (owners) | Mode bar → Access | **Sharing** (Private/Public, Copy link), **Export** (Export Model, Export SimPy), **Publish**, **Collaborators**, **Business view** |
+| Access (owners) | Mode bar → Access | **Sharing** (Private/Public, Copy link), **Export** (Export Model, Export SimPy), **Publish**, **Collaborators**, **Business view**, **The question** |
 | Versions (owners) | Mode bar → Versions | **+ Create version**, **Compare to current**, restore |
 | Help Assistant | **?** icon in the top header, or press **?** outside a text field | This assistant |
 | Settings | Gear icon in the top header | Your user settings |

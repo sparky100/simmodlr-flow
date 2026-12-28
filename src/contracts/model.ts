@@ -281,6 +281,26 @@ export interface DesModelJson {
    * everything else about the parameter is re-derived at render time.
    */
   exposedParams?: Array<{ path: string; businessLabel?: string; min?: number; max?: number }>;
+  /**
+   * The question the model is there to explore (src/engine/problem-page.js).
+   * When set, a viewer sees the question first with its levers and outcomes.
+   */
+  problem?: ProblemDefinition;
+}
+
+export interface ProblemDefinition {
+  question: string;
+  /** Each lever sets every listed sweepable-parameter path to one value. */
+  levers?: Array<{ label: string; paths: string[]; min: number; max: number }>;
+  /** Share of finished stays that took at most (`within`) or more than (`over`) `limit` time units. */
+  measures?: Array<{
+    label: string;
+    kind: "within" | "over";
+    limit: number;
+    goal?: { operator: ">=" | "<=" | ">" | "<"; percent: number };
+  }>;
+  /** Plain words on how far to trust the model. */
+  caveat?: string;
 }
 
 export interface ExperimentDefaults {

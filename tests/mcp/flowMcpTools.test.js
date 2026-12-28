@@ -29,7 +29,7 @@ describe('model input', () => {
     expect(fromExport.model.queues.length).toBeGreaterThan(0);
     expect(normaliseModelInput(JSON.stringify(bikeShop.model_json)).model.bEvents.length).toBe(bikeShop.model_json.bEvents.length);
     // Every model_json field is present, so the validator never meets undefined arrays.
-    for (const f of MODEL_JSON_FIELDS.filter(f => !['timeUnit', 'epoch', 'notes'].includes(f))) {
+    for (const f of MODEL_JSON_FIELDS.filter(f => !['timeUnit', 'epoch', 'notes', 'problem'].includes(f))) {
       expect(normaliseModelInput({}).model).toHaveProperty(f);
     }
   });
