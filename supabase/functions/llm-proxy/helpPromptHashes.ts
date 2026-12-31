@@ -19,4 +19,7 @@ export const HELP_PROMPT_HASHES: Record<string, string> = {
   // The two above stay while builds that still send them are live.
   "16610bc0a7ac09ecce56a5d67da34d8c51dd851a877bff8012f539aff0347652": "loop",
   "3dac72054c2e2734d0cea0bf95ae0cb09542e4c8f6f54e1cce6f9b0bedd990bb": "lens",
+  // After the Causal map section was added to the Lens guide (Lens PR 301).
+  // The Lens line above stays while builds that still send it are live.
+  "8e194dc83c32174ce688a7d99aa11e87b34a1adc3e2751c0ab4a1a473746bef8": "lens",
 };
