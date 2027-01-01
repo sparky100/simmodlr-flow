@@ -20,6 +20,8 @@ import { runReplicationPayload } from '../../src/engine/worker.js';
 import { EXACT_MODELS, THEORY_MODELS } from '../fixtures/known-answer-models.js';
 
 const PY = process.env.PYTHON || 'python3';
+// Each test starts Python and runs many replications; on a busy CI runner that can pass the default 15 s.
+const SPAWN_TIMEOUT_MS = 120000;
 const hasSimpy = spawnSync(PY, ['-I', '-c', 'import simpy'], { encoding: 'utf8' }).status === 0;
 if (!hasSimpy && process.env.CI) throw new Error('SimPy is not installed: run `pip install simpy` (the SimPy export tests need it).');
 const suite = hasSimpy ? describe : describe.skip;
@@ -76,7 +78,7 @@ suite('SimPy export: Category 1 scripts give the answers Flow gives (fixed times
       for (const [name, u] of Object.entries(r.util)) {
         expect(u, `${name} utilisation`).toBeCloseTo(flow.perResource?.[name]?.utilisation ?? 0, 3);
       }
-    });
+    }, SPAWN_TIMEOUT_MS);
   }
 });
 
@@ -108,7 +110,7 @@ suite('SimPy export: Category 1 scripts give the answers Flow gives (random time
         const gap = Math.abs(mean(a) - mean(b));
         expect(gap, `${label}: SimPy ${mean(a).toFixed(3)} vs Flow ${mean(b).toFixed(3)}`).toBeLessThanOrEqual(4 * se + 1e-9);
       }
-    });
+    }, SPAWN_TIMEOUT_MS);
   }
 });
 
