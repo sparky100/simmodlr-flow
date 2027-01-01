@@ -28,8 +28,9 @@ jobs:
         run: npm ci
 
       # The SimPy export tests run the exported Python and compare it with Flow's engine.
+      # System-wide on purpose: the tests run python3 in isolated mode (-I), which ignores a per-user install.
       - name: Install SimPy
-        run: python3 -m pip install simpy
+        run: sudo python3 -m pip install --break-system-packages simpy
 
       # Fast tier only (unit + ui projects) — real cross-file parallelism via
       # the default forks pool, sharded 2-way across runners on top of that.
