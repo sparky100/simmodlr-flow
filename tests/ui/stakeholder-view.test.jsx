@@ -151,6 +151,25 @@ describe('StakeholderView', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /run the simulation/i })).not.toBeDisabled());
   });
 
+  it('tells the reader when a run stopped at a safety limit, and stays quiet when it did not', async () => {
+    runReplications.mockImplementationOnce(opts => {
+      const reps = repsOf([3.1, 2.9, 3.0]);
+      reps[1].result.cycleLimitReached = true;
+      opts.onComplete(reps);
+      return { cancel: vi.fn() };
+    });
+
+    renderView();
+    await waitFor(() => expect(screen.getByRole('button', { name: /run the simulation/i })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: /run the simulation/i }));
+
+    expect(await screen.findByText(/1 of 3 runs stopped early, so these results are partial/i)).toBeInTheDocument();
+
+    runReplications.mockImplementationOnce(opts => { opts.onComplete(repsOf([3.1, 2.9, 3.0])); return { cancel: vi.fn() }; });
+    fireEvent.click(screen.getByRole('button', { name: /run again/i }));
+    await waitFor(() => expect(screen.queryByText(/stopped early/i)).not.toBeInTheDocument());
+  });
+
   it('surfaces a friendly error when the run fails', async () => {
     runReplications.mockImplementation(opts => {
       opts.onError(new Error('worker exploded'));

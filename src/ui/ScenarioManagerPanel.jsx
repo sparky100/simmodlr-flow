@@ -13,15 +13,17 @@
 // AdaptiveBatchPanel.jsx already uses for its baseline-vs-patched Explore
 // comparison) rather than persisted to simulation_runs.
 //
-// Known limitation: models using ADR-016 named/shared schedules need a
-// resolved schedulesMap passed to runReplications() to run correctly; this
-// panel doesn't fetch one, so scenarios on those models may not reflect
-// shared-schedule timing. Fine for the common case; flagged here rather
-// than silently wrong.
+// Timetables: a model whose arrivals come from a saved timetable (ADR-016) has
+// no rows in the model itself. Before running, this panel loads the model's
+// timetable (the default one, else the first) and passes it to the engine. If the
+// model points at a timetable that can't be loaded or found, the comparison
+// refuses to run with a message, rather than running with no orders.
 import { useEffect, useState } from "react";
 import { createScenario, deleteScenario, listScenarios } from "../db/scenarios.js";
 import { enumerateSweepableParams, applySweepValues } from "../engine/sweep-params.js";
 import { runReplications } from "../engine/replication-runner.js";
+import { estimateMaxCycles, estimateRunComplexity } from "../engine/complexity-estimator.js";
+import { buildSchedulesMap, fetchModelSchedules } from "../db/models.js";
 import { compareScenarios, oneWayANOVA, tukeyHSD } from "../engine/statistics.js";
 import { ScenarioComparisonTable } from "./shared/ScenarioComparisonTable.jsx";
 import { AnovaTukeyTable } from "./shared/AnovaTukeyTable.jsx";
@@ -33,17 +35,57 @@ import { useTheme } from "./shared/ThemeContext.jsx";
 const SANS = "Inter,'Segoe UI',Arial,sans-serif";
 const BASE_ID = "__base__";
 
-function runScenarioReplications(model, paramDeltas, seed, replications, experimentDefaults) {
+/** Timetable ids a model's arrival events point at. */
+function referencedScheduleIds(model) {
+  const ids = new Set();
+  for (const bEvent of model?.bEvents || []) {
+    for (const schedule of bEvent.schedules || []) {
+      if (schedule?.scheduleRef) ids.add(schedule.scheduleRef);
+    }
+  }
+  return ids;
+}
+
+/**
+ * The timetable the runs need: { schedulesMap, timetableName }. Loads the model's
+ * timetables and uses the default one (else the first). Throws, so the caller can
+ * refuse to run, when the model points at a timetable that is not there.
+ */
+export async function loadScenarioSchedules(model) {
+  const needed = referencedScheduleIds(model);
+  if (needed.size === 0) return { schedulesMap: {}, timetableName: null };
+  let schedules;
+  try {
+    schedules = await fetchModelSchedules(model.id);
+  } catch (e) {
+    throw new Error(`This model's orders come from a saved timetable, and it could not be loaded (${e?.message || "unknown error"}). Scenarios were not run, because they would have run with no orders.`);
+  }
+  const active = schedules.find(sched => sched.isDefault) || schedules[0];
+  const schedulesMap = active ? buildSchedulesMap([active]) : {};
+  const missing = [...needed].filter(id => !schedulesMap[id]);
+  if (missing.length > 0) {
+    throw new Error("This model's orders come from a saved timetable that was not found. Open Time & Schedules to check it is there and linked to the arrival event. Scenarios were not run, because they would have run with no orders.");
+  }
+  return { schedulesMap, timetableName: active?.name || null };
+}
+
+function runScenarioReplications(model, paramDeltas, seed, replications, experimentDefaults, schedulesMap = {}) {
   const patched = paramDeltas.length ? applySweepValues(model, paramDeltas) : model;
+  const terminationMode = experimentDefaults.terminationMode === "condition" ? "condition" : "time";
+  const maxSimTime = terminationMode === "condition" ? null : (experimentDefaults.maxSimTime ?? 500);
   return new Promise((resolve, reject) => {
     runReplications({
       model: patched,
       replications,
       baseSeed: seed,
       warmupPeriod: experimentDefaults.warmupPeriod ?? 0,
-      maxSimTime: experimentDefaults.terminationMode === "condition" ? null : (experimentDefaults.maxSimTime ?? 500),
-      terminationCondition: experimentDefaults.terminationMode === "condition" ? experimentDefaults.terminationCondition : null,
+      maxSimTime,
+      terminationCondition: terminationMode === "condition" ? experimentDefaults.terminationCondition : null,
+      // Sized from the model and its timetable, so a long run is not cut off at the
+      // engine's flat default.
+      maxCycles: estimateMaxCycles(estimateRunComplexity(patched, { terminationMode, maxSimTime, replications: 1, schedulesMap })),
       collectTimeSeries: false,
+      schedulesMap,
       onComplete: resolve,
       onError: reject,
     });
@@ -69,6 +111,7 @@ export function ScenarioManagerPanel({ model, userId }) {
   const [comparing, setComparing] = useState(false);
   const [compareError, setCompareError] = useState(null);
   const [compareResult, setCompareResult] = useState(null);
+  const [timetableUsed, setTimetableUsed] = useState(null);
 
   useEffect(() => {
     if (!userId) return; // named scenarios need an owner; anonymous/local mode isn't supported
@@ -144,15 +187,18 @@ export function ScenarioManagerPanel({ model, userId }) {
     setComparing(true);
     setCompareError(null);
     setCompareResult(null);
+    setTimetableUsed(null);
     try {
       const experimentDefaults = model.experimentDefaults || {};
+      const { schedulesMap, timetableName } = await loadScenarioSchedules(model);
+      setTimetableUsed(timetableName);
       const groups = await Promise.all(groupIds.map(async id => {
         if (id === BASE_ID) {
-          const reps = await runScenarioReplications(model, [], null, 10, experimentDefaults);
+          const reps = await runScenarioReplications(model, [], null, 10, experimentDefaults, schedulesMap);
           return { label: "Base model", reps };
         }
         const scenario = scenarios.find(s => s.id === id);
-        const reps = await runScenarioReplications(model, scenario.param_deltas, scenario.base_seed, scenario.replications, experimentDefaults);
+        const reps = await runScenarioReplications(model, scenario.param_deltas, scenario.base_seed, scenario.replications, experimentDefaults, schedulesMap);
         return { label: scenario.name, reps };
       }));
 
@@ -295,6 +341,12 @@ export function ScenarioManagerPanel({ model, userId }) {
       )}
 
       {compareError && <div style={{ fontSize: 12, color: C.red, fontFamily: SANS }}>{compareError}</div>}
+
+      {compareResult && timetableUsed && (
+        <div style={{ fontSize: 11, color: C.muted, fontFamily: SANS }}>
+          Orders came from the timetable "{timetableUsed}" (the default one, or the first if none is marked default).
+        </div>
+      )}
 
       {compareResult?.type === "pairedT" && (
         <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 10 }}>
