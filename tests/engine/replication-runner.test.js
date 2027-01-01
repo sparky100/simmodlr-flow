@@ -78,6 +78,28 @@ describe('runReplications', () => {
     expect(payload.result.perQueue).toEqual({ 'Burger Queue': { balkCount: 3, blockingCount: 2 } });
   });
 
+  test('sizes the cycle limit from the model and its timetable when the caller gives none', () => {
+    // Arrivals come from a saved timetable: the model holds no rows, so without the
+    // schedules map the estimate sees one arrival and the limit falls to 5,000.
+    const rows = Array.from({ length: 9000 }, (_, i) => ({ time: i * 4, attrs: {} }));
+    const model = {
+      entityTypes: [{ id: 'Job', name: 'Job', role: 'customer' }, { id: 'Clerk', name: 'Clerk', role: 'server', count: 1 }],
+      queues: [{ id: 'Line', name: 'Line', customerType: 'Job' }],
+      bEvents: [
+        { id: 'Arrive', name: 'Arrive', scheduledTime: '0', effect: ['ARRIVE(Job, Line)'], schedules: [{ eventId: 'Arrive', scheduleRef: 'S1', rows: [] }] },
+        { id: 'Done', name: 'Done', scheduledTime: '9999', effect: ['COMPLETE()'], schedules: [] },
+      ],
+      cEvents: [{ id: 'Serve', name: 'Serve', priority: 1, condition: 'queue(Line).length > 0 AND idle(Clerk).count > 0', effect: ['ASSIGN(Line, Clerk)'], cSchedules: [{ eventId: 'Done', useEntityCtx: true, dist: 'Fixed', distParams: { value: '1' } }] }],
+    };
+    const withMap = deferredWorkerFactory();
+    runReplications({ model, replications: 1, maxSimTime: 36000, schedulesMap: { S1: { rows } }, workerCount: 1, createWorker: withMap.createWorker });
+    expect(withMap.workers[0].initMessage.payload.maxCycles).toBeGreaterThan(5000);
+
+    const explicit = deferredWorkerFactory();
+    runReplications({ model, replications: 1, maxSimTime: 36000, maxCycles: 123, schedulesMap: { S1: { rows } }, workerCount: 1, createWorker: explicit.createWorker });
+    expect(explicit.workers[0].initMessage.payload.maxCycles).toBe(123);
+  });
+
   test('assigns deterministic independent seeds', () => {
     const { workers, createWorker } = deferredWorkerFactory();
 

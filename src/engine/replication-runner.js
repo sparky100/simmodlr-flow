@@ -1,6 +1,7 @@
 // @ts-check
 import { makeBatchProgress } from "./progress-contract.js";
 import { runReplicationPayload, WORKER_MESSAGE_TYPES } from "./worker.js";
+import { estimateMaxCycles, estimateRunComplexity } from "./complexity-estimator.js";
 
 /**
  * @typedef {{
@@ -196,7 +197,7 @@ export function runReplications(options = {}) {
     warmupPeriod = 0,
     maxSimTime = null,
     terminationCondition = null,
-    maxCycles = 5000,
+    maxCycles: maxCyclesOption,
     maxCPasses = 5000,
     maxCEventScans = null,
     timeSeriesGridPoints = null,
@@ -213,6 +214,16 @@ export function runReplications(options = {}) {
     onCancelled,
     createWorker = createBrowserWorker,
   } = options;
+
+  // A caller that does not say how many cycles to allow gets the same size-based
+  // limit the Run tab uses. A flat 5,000 stopped any long run early ("hit its internal
+  // cycle limit"), for example every sweep on a model with a few thousand orders.
+  const maxCycles = maxCyclesOption ?? estimateMaxCycles(estimateRunComplexity(model || {}, {
+    terminationMode: terminationCondition ? "condition" : "time",
+    maxSimTime,
+    replications: 1,
+    schedulesMap,
+  }));
 
   const total = Math.max(1, Number.parseInt(String(replications), 10) || 1);
   const poolSize = Math.max(1, Math.min(workerCount || defaultWorkerCount(total), total));

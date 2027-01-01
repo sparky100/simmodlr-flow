@@ -575,6 +575,12 @@ export function estimateRunComplexity(model, options = {}) {
     estimatedStageTransitions = expectedEntities * stageCount;
     stageVisitBasis = "all-stages";
   }
+  // SPLIT(Type, N, Queue) fans one entity out into N that each visit the later
+  // stages, so the work after the split is N times the route the flow trace counted.
+  // Applied to every stage transition: the stages before the split are
+  // over-counted, which only makes the run limit looser, never too tight.
+  const splitFanOut = estimateSplitFanOut(model);
+  estimatedStageTransitions *= splitFanOut;
   const meanStageVisitsPerEntity = expectedEntities > 0 ? estimatedStageTransitions / expectedEntities : 0;
   // One cycle per arrival, per stage completion, and per firing of any other
   // self-recurring B-event (ticks, demand top-ups) — each followed by a Phase C scan.
@@ -631,6 +637,24 @@ export function estimateRunComplexity(model, options = {}) {
     ],
     unknowns: Array.from(new Set(unknowns)),
   };
+}
+
+/**
+ * Product of the fan-out of every SPLIT(Type, N, Queue) in the model's effects
+ * (1 when there is none). A model that splits an order into 4 coils does four
+ * times the stage work per arrival.
+ * @param {Record<string, any>|undefined} model
+ */
+function estimateSplitFanOut(model) {
+  let factor = 1;
+  for (const event of [...(model?.bEvents || []), ...(model?.cEvents || [])]) {
+    for (const call of parseCalls(event.effect)) {
+      if (call.macro !== "SPLIT") continue;
+      const n = Number(call.args[1]);
+      if (Number.isFinite(n) && n >= 2) factor *= Math.min(n, 50);
+    }
+  }
+  return factor;
 }
 
 /**
