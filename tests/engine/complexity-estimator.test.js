@@ -466,7 +466,10 @@ describe("estimateRunComplexity — SPLIT fan-out", () => {
   it("counts the extra work of an order split into coils", () => {
     const plain = estimateRunComplexity(base(["RELEASE(Clerk, Work)"]), { maxSimTime: 10000 });
     const split = estimateRunComplexity(base(["SPLIT(Job, 4, Work)"]), { maxSimTime: 10000 });
-    expect(split.estimatedStageTransitions).toBe(plain.estimatedStageTransitions * 4);
-    expect(estimateMaxCycles(split)).toBeGreaterThan(estimateMaxCycles(plain));
+    expect(split.splitFanOut).toBe(4);
+    expect(plain.splitFanOut).toBe(1);
+    expect(estimateMaxCycles(split)).toBe(estimateMaxCycles(plain) * 4);
+    // The scan estimate, and so the run-size warnings, are not inflated by the split.
+    expect(split.estimatedCEventScans).toBe(plain.estimatedCEventScans);
   });
 });

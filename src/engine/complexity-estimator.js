@@ -575,12 +575,6 @@ export function estimateRunComplexity(model, options = {}) {
     estimatedStageTransitions = expectedEntities * stageCount;
     stageVisitBasis = "all-stages";
   }
-  // SPLIT(Type, N, Queue) fans one entity out into N that each visit the later
-  // stages, so the work after the split is N times the route the flow trace counted.
-  // Applied to every stage transition: the stages before the split are
-  // over-counted, which only makes the run limit looser, never too tight.
-  const splitFanOut = estimateSplitFanOut(model);
-  estimatedStageTransitions *= splitFanOut;
   const meanStageVisitsPerEntity = expectedEntities > 0 ? estimatedStageTransitions / expectedEntities : 0;
   // One cycle per arrival, per stage completion, and per firing of any other
   // self-recurring B-event (ticks, demand top-ups) — each followed by a Phase C scan.
@@ -615,6 +609,9 @@ export function estimateRunComplexity(model, options = {}) {
     stageVisitBasis,
     otherRecurringFirings,
     estimatedBEventFirings,
+    // Work multiplier for orders split into parts (see estimateSplitFanOut). Used only
+    // to size the cycle limit: the scan estimate stays as it was.
+    splitFanOut: estimateSplitFanOut(model),
     scansPerBEvent: scanBasis.scansPerBEvent,
     scanBasis: scanBasis.source,
     scanBasisDescription: scanBasis.description,
@@ -641,8 +638,9 @@ export function estimateRunComplexity(model, options = {}) {
 
 /**
  * Product of the fan-out of every SPLIT(Type, N, Queue) in the model's effects
- * (1 when there is none). A model that splits an order into 4 coils does four
- * times the stage work per arrival.
+ * (1 when there is none). A model that splits an order into 4 coils does up to four
+ * times the stage work per arrival. Over-counts the stages before the split, which
+ * only makes the cycle limit looser.
  * @param {Record<string, any>|undefined} model
  */
 function estimateSplitFanOut(model) {
@@ -715,7 +713,9 @@ export function estimateMaxCycles(complexityEstimate, options = {}) {
   const safetyFactor = options.safetyFactor ?? 2;
   const ceiling = options.ceiling ?? 5_000_000;
   const estimated = Number(complexityEstimate?.estimatedBEventFirings) || 0;
-  return Math.min(ceiling, Math.max(floor, Math.ceil(estimated * safetyFactor)));
+  // An order split into N parts does about N times the stage work the flow trace counts.
+  const fanOut = Math.max(1, Number(complexityEstimate?.splitFanOut) || 1);
+  return Math.min(ceiling, Math.max(floor, Math.ceil(estimated * fanOut * safetyFactor)));
 }
 
 // Compares the pre-run complexity estimate against a completed run's real
