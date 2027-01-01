@@ -72,6 +72,10 @@ suite('SimPy export: Category 1 scripts give the answers Flow gives (fixed times
       expect(r.reneged).toBe(flow.reneged ?? 0);
       expect(r.balked).toBe(flow.balked ?? 0);
       expect(r.avg_sojourn).toBeCloseTo(flow.avgSojourn ?? 0, 3);
+      // Utilisation leaves out the warm-up, as Flow's does.
+      for (const [name, u] of Object.entries(r.util)) {
+        expect(u, `${name} utilisation`).toBeCloseTo(flow.perResource?.[name]?.utilisation ?? 0, 3);
+      }
     });
   }
 });
@@ -91,13 +95,13 @@ suite('SimPy export: Category 1 scripts give the answers Flow gives (random time
       expect(py.category).toBe(1);
       expect(py.out.stderr).toBe('');
       const flow = runFlow(entry, reps);
-      const gaveUp = mean(flow.map(s => s.reneged ?? 0)) > 0;
       for (const [label, a, b] of [
         ['served', py.results.map(r => r.served), flow.map(s => s.served)],
         ['balked', py.results.map(r => r.balked), flow.map(s => s.balked ?? 0)],
         ['reneged', py.results.map(r => r.reneged), flow.map(s => s.reneged ?? 0)],
-        // Flow averages over everyone who left, the script over those served: not comparable when some give up.
-        ...(gaveUp ? [] : [['avg time in system', py.results.map(r => r.avg_sojourn), flow.map(s => s.avgSojourn)]]),
+        // Flow averages time in system over everyone who left, those who gave up included; so does the script.
+        ['avg time in system', py.results.map(r => r.avg_sojourn), flow.map(s => s.avgSojourn)],
+        ['Clerk utilisation', py.results.map(r => r.util.Clerk), flow.map(s => s.perResource.Clerk.utilisation)],
       ]) {
         // Two independent samples of the same thing: allow four standard errors of the gap.
         const se = Math.sqrt(sd(a) ** 2 / a.length + sd(b) ** 2 / b.length);

@@ -55,7 +55,7 @@ export function SimPyExportModal({ model, onClose }) {
           </div>
           <div style={{ fontSize:12,color:C.muted,lineHeight:1.6 }}>
             {isCategory2
-              ? "This script runs but requires manual completion. The macros listed below have been replaced with annotated # NOT SUPPORTED stubs."
+              ? "This script runs, but it is partial: what is listed below is not reproduced (or is a stub to complete by hand), so its numbers will differ from Flow's until that is dealt with."
               : warnings.length > 0
                 ? "This script is runnable with no manual edits, but see the caveats below — results in those areas may diverge from this model's own simulation engine."
                 : "This script is fully runnable. No manual edits are required before executing it."}
