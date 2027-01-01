@@ -10,6 +10,7 @@ import {
 import { simToWall, formatWallTime } from '../engine/clockUtils.js';
 import { recordDisplayName } from '../engine/backing-links.js';
 import { buildHistogramFD } from '../engine/statistics.js';
+import { fmtDist, fmtDistTime, fmtServerCapacity, fmtBreakdown, fmtAttrDefs, fmtTiming, fmtQueueRules } from './modelText.js';
 
 // ── Utilities ──────────────────────────────────────────────────────────────────
 
@@ -1131,12 +1132,21 @@ function buildAppendix(model) {
   let html = '<section><h2>Appendix — Model Specification</h2>';
 
   if (entityTypes.length) {
-    html += `<h3>Entity types</h3>${htmlTable(['Name', 'Role', 'Count'],
-      entityTypes.map(e => [e.name || '—', e.role || '—', e.role === 'server' ? String(e.count ?? '—') : '—']))}`;
+    html += `<h3>Entity types</h3>${htmlTable(['Name', 'Role', 'Count', 'Capacity over time', 'Breakdowns and turnaround'],
+      entityTypes.map(e => {
+        const unit = model.timeUnit || 'mins';
+        const br = e.role === 'server' ? fmtBreakdown(e, unit) : null;
+        const parts = [
+          br ? `breaks down about every ${br.every}${br.fix ? `, repair ${br.fix}` : ''}; ${br.scope}` : '',
+          e.role === 'server' && e.turnaroundDist ? `unavailable after each use: ${fmtDistTime(e.turnaroundDist, e.turnaroundDistParams, unit)}` : '',
+        ].filter(Boolean);
+        return [e.name || '—', e.role || '—', e.role === 'server' ? String(e.count ?? '—') : '—',
+          e.role === 'server' ? fmtServerCapacity(e) : '—', parts.join('; ') || '—'];
+      }))}`;
   }
   if (queues.length) {
-    html += `<h3>Queues</h3>${htmlTable(['Name', 'Discipline', 'Capacity', 'Entity type'],
-      queues.map(q => [q.name || '—', q.discipline || 'FIFO', q.capacity != null ? String(q.capacity) : '∞', q.customerType || '—']))}`;
+    html += `<h3>Queues</h3>${htmlTable(['Name', 'Discipline', 'Capacity', 'Entity type', 'Waiting rules'],
+      queues.map(q => [q.name || '—', q.discipline || 'FIFO', q.capacity != null ? String(q.capacity) : '∞', q.customerType || '—', fmtQueueRules(q, model.timeUnit || 'mins').join('; ') || '—']))}`;
   }
   if (bEvents.length) {
     html += `<h3>B-Events (Bound events)</h3>${htmlTable(['Name', 'Fires at', 'Effect'],
@@ -1635,60 +1645,6 @@ export async function generateReport(model = {}, results = {}, experimentConfig 
     : buildHtmlReport(ctx);
 }
 
-function fmtDist(dist, params = {}) {
-  if (!dist) return null;
-  const p = params || {};
-  const d = String(dist).toLowerCase();
-  if (d === 'exponential' || d === 'exp') {
-    const mean = p.mean ?? (p.rate != null ? (1 / p.rate) : null);
-    return mean != null ? `Exponential, mean ${mean}` : 'Exponential';
-  }
-  if (d === 'uniform') {
-    if (p.min != null && p.max != null) return `Uniform ${p.min}–${p.max}`;
-    return 'Uniform';
-  }
-  if (d === 'normal' || d === 'gaussian') {
-    if (p.mean != null && p.std != null) return `Normal, mean ${p.mean} SD ${p.std}`;
-    return 'Normal';
-  }
-  if (d === 'triangular' || d === 'triangle') {
-    if (p.min != null && p.mode != null && p.max != null) return `Triangular (${p.min}, ${p.mode}, ${p.max})`;
-    return 'Triangular';
-  }
-  if (d === 'lognormal' || d === 'log-normal') {
-    if (p.mean != null && p.std != null) return `Log-normal, mean ${p.mean} SD ${p.std}`;
-    return 'Log-normal';
-  }
-  if (d === 'fixed' || d === 'constant' || d === 'deterministic') {
-    return p.value != null ? `Fixed ${p.value}` : 'Fixed';
-  }
-  if (d === 'erlang') {
-    return p.k != null && p.mean != null ? `Erlang-${p.k}, mean ${p.mean}` : 'Erlang';
-  }
-  if (d === 'piecewise') {
-    const periods = Array.isArray(p.periods) ? p.periods : [];
-    if (!periods.length) return 'Time-varying';
-    const descs = periods.map(period => {
-      const t = period.startTime ?? period.time ?? 0;
-      const pd = period.dist || period.distribution?.dist;
-      const pp = period.distParams || period.params || period.distribution?.distParams || {};
-      return `t=${t}: ${pd ? fmtDist(pd, pp) : 'Fixed'}`;
-    });
-    return `Time-varying (${periods.length} period${periods.length !== 1 ? 's' : ''}): ${descs.join('; ')}`;
-  }
-  if (d === 'schedule' || d === 'plan') {
-    const rows = p.rows || p.periods || [];
-    return rows.length ? `Scheduled (${rows.length} period${rows.length !== 1 ? 's' : ''})` : 'Scheduled';
-  }
-  if (d === 'empirical') {
-    const vals = Array.isArray(p.values) ? p.values : [];
-    return vals.length ? `Empirical (${vals.length} values)` : 'Empirical';
-  }
-  if (d === 'serverattr' || d === 'server-attr' || d === 'server_attr') return p.attr ? `Server attr: ${p.attr}` : 'Server attribute';
-  if (d === 'entityattr' || d === 'entity-attr' || d === 'entity_attr') return p.attr ? `Entity attr: ${p.attr}` : 'Entity attribute';
-  return dist;
-}
-
 function fmtSchedule(sched = []) {
   const entry = (sched || []).find(s => s.dist);
   if (!entry) return null;
@@ -1735,11 +1691,18 @@ export function buildModelDefinitionHtml(model = {}) {
   const stateVars = model.stateVariables || [];
 
   // ── Overview key-value pairs ─────────────────────────────────────────────
+  // The run settings live in experimentDefaults; the top-level names are older ones.
+  const exp = model.experimentDefaults || {};
+  const runPeriod = exp.maxSimTime ?? model.runPeriod;
+  const warmUp = exp.warmupPeriod ?? model.warmUp;
+  const replications = exp.replications ?? model.replications;
+  const rawUnit = model.timeUnit || 'mins';
   const overviewPairs = [
-    ['Time unit', esc(model.timeUnit || 'mins')],
-    model.runPeriod != null ? ['Run period', `${esc(String(model.runPeriod))} ${timeUnit}`] : null,
-    model.warmUp != null ? ['Warm-up', `${esc(String(model.warmUp))} ${timeUnit}`] : null,
-    model.replications != null ? ['Replications', esc(String(model.replications))] : null,
+    ['Time unit', esc(rawUnit)],
+    runPeriod != null && runPeriod !== '' ? ['Run length', `${esc(String(runPeriod))} ${timeUnit}`] : null,
+    warmUp != null && warmUp !== '' && Number(warmUp) !== 0 ? ['Warm-up', `${esc(String(warmUp))} ${timeUnit}`] : null,
+    replications != null && replications !== '' ? ['Replications', esc(String(replications))] : null,
+    exp.seed != null && exp.seed !== '' ? ['Random seed', esc(String(exp.seed))] : null,
     model.epoch ? ['Calendar start', esc(String(model.epoch))] : null,
   ].filter(Boolean);
 
@@ -1759,32 +1722,66 @@ export function buildModelDefinitionHtml(model = {}) {
   ] : [];
 
   // ── Entity types ───────────────────────────────────────────────────────────
+  const typeNameById = Object.fromEntries(entityTypes.map(e => [e.id, e.name]));
   const customerRows = customers.length ? [
-    ['Name', 'Description'],
-    ...customers.map(e => [esc(e.name), esc(e.description || '')])
+    ['Name', 'Attributes', 'Description'],
+    ...customers.map(e => [
+      esc(e.name),
+      esc([fmtAttrDefs(e.attrDefs), e.parentTypeId ? `inherits from ${typeNameById[e.parentTypeId] || e.parentTypeId}` : '', e.quantityAttr ? `quantity: ${e.quantityAttr}` : ''].filter(Boolean).join('; ')) || '—',
+      esc(e.description || ''),
+    ])
   ] : [];
 
   const serverRows = servers.length ? [
-    ['Name', 'Capacity', 'Shift pattern', 'Description'],
+    ['Name', 'Servers', 'Capacity over time', 'Skills and attributes', 'Description'],
     ...servers.map(e => {
-      const shifts = e.shiftSchedule || [];
-      const capacityStr = shifts.length ? '' : esc(String(e.count ?? 1));
-      const shiftStr = shifts.length > 0
-        ? shifts.map(s => `${s.capacity} from t=${s.time}`).join('; ')
-        : 'Fixed';
-      return [esc(e.name), capacityStr, esc(shiftStr), esc(e.description || '')];
+      const skillProfiles = (e.skillProfiles || []).filter(sp => sp?.name).map(sp => `${sp.name}: ${(sp.skills || []).join(', ') || 'no skills'}${sp.count != null ? ` × ${sp.count}` : ''}`);
+      const extras = [
+        Array.isArray(e.skills) && e.skills.length ? `skills: ${e.skills.join(', ')}` : '',
+        skillProfiles.length ? `profiles: ${skillProfiles.join(' | ')}` : '',
+        fmtAttrDefs(e.attrDefs),
+        e.parentTypeId ? `inherits from ${typeNameById[e.parentTypeId] || e.parentTypeId}` : '',
+      ].filter(Boolean).join('; ');
+      return [esc(e.name), esc(String(e.count ?? 1)), esc(fmtServerCapacity(e)), esc(extras) || '—', esc(e.description || '')];
+    })
+  ] : [];
+
+  // ── Breakdowns and turnaround ──────────────────────────────────────────────
+  const reliabilityServers = servers.filter(e => e.mtbfDist || e.turnaroundDist);
+  const reliabilityRows = reliabilityServers.length ? [
+    ['Resource', 'Breaks down', 'Time between breakdowns', 'Repair time', 'Who is affected', 'Unavailable after each use'],
+    ...reliabilityServers.map(e => {
+      const b = fmtBreakdown(e, rawUnit);
+      return [
+        esc(e.name),
+        b ? 'Yes' : 'No',
+        b ? esc(b.every || '—') : '—',
+        b ? esc(b.fix || '—') : '—',
+        b ? esc(b.scope) : '—',
+        e.turnaroundDist ? esc(fmtDistTime(e.turnaroundDist, e.turnaroundDistParams, rawUnit)) : '—',
+      ];
     })
   ] : [];
 
   // ── Queues ─────────────────────────────────────────────────────────────────
   const queueRows = queues.length ? [
-    ['Name', 'Discipline', 'Capacity', 'Description'],
-    ...queues.map(q => [
-      esc(q.name),
-      esc(q.discipline || 'FIFO'),
-      q.capacity != null ? esc(String(q.capacity)) : 'Unlimited',
-      esc(q.description || ''),
-    ])
+    ['Name', 'Discipline', 'Capacity', 'Waiting rules', 'Description'],
+    ...queues.map(q => {
+      const rules = [];
+      if (q.customerType) rules.push(`for ${q.customerType}`);
+      const bp = Number(q.balkProbability);
+      if (Number.isFinite(bp) && bp > 0) rules.push(`${Math.round(bp * 1000) / 10}% decline to join`);
+      if (q.balkCondition) rules.push(`decline to join when ${formatCondition(q.balkCondition)}`);
+      if (q.renegeDist) rules.push(`give up after ${fmtDistTime(q.renegeDist, q.renegeDistParams, rawUnit)}`);
+      if (q.overflowDestination) rules.push(`overflow to ${q.overflowDestination}`);
+      return [
+        esc(q.name),
+        esc(q.discipline || 'FIFO'),
+        q.capacity != null && q.capacity !== '' ? esc(String(q.capacity)) : 'Unlimited',
+        rules.length ? rules.map(r => (r.startsWith('decline to join when') ? r : esc(r))).join('; ') : '—',
+        esc(q.description || ''),
+      ];
+    })
   ] : [];
 
   // ── B Events ───────────────────────────────────────────────────────────────
@@ -1821,11 +1818,11 @@ export function buildModelDefinitionHtml(model = {}) {
   const bEventRows = bEvents.length ? [
     ['Name', 'Type', 'Timing', 'Effect', 'Routing', 'Description'],
     ...bEvents.map(ev => {
-      const sched = fmtSchedule(ev.schedules);
+      const sched = fmtTiming(ev.schedules, rawUnit);
       return [
         esc(ev.name),
         bEventType(ev.effect),
-        sched ? `${sched} ${timeUnit}` : '—',
+        sched ? esc(sched) : '—',
         fmtEffect(ev.effect),
         fmtRouting(ev),
         esc(ev.description || ''),
@@ -1928,16 +1925,33 @@ export function buildModelDefinitionHtml(model = {}) {
     ])
   ] : [];
 
+  // ── Sections ───────────────────────────────────────────────────────────────
+  const modelSections = model.sections || [];
+  const memberName = id => {
+    const hit = [...queues, ...entityTypes, ...bEvents, ...cEvents].find(x => x.id === id);
+    return hit?.name || id;
+  };
+  const sectionRows = modelSections.length ? [
+    ['Section', 'What it covers', 'Members'],
+    ...modelSections.map(sec => [
+      esc(sec.name || sec.id),
+      esc(sec.description || ''),
+      esc((sec.memberIds || []).map(memberName).join(', ')) || '—',
+    ])
+  ] : [];
+
   const sections = [
     overviewHtml,
     customers.length ? printSection('Customer types', customerRows) : '',
     servers.length ? printSection('Server types (resources)', serverRows) : '',
+    reliabilityServers.length ? printSection('Breakdowns and turnaround', reliabilityRows) : '',
     stateVars.length ? printSection('State variables', stateVarRows) : '',
     queues.length ? printSection('Queues', queueRows) : '',
     containerTypes.length ? printSection('Containers', containerRows) : '',
     bEvents.length ? printSection('B Events (Arrivals & routing)', bEventRows, { Type: '90px', Timing: '110px' }) : '',
     cEvents.length ? printSection('C Events (Activities)', cEventRows, { Type: '80px', Priority: '60px' }) : '',
     goals.length ? printSection('Performance goals', goalRows) : '',
+    modelSections.length ? printSection('Sections', sectionRows) : '',
   ].filter(Boolean).join('\n');
 
   return `<!DOCTYPE html>

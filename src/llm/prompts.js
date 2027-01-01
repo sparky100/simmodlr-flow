@@ -1,4 +1,5 @@
 import { scopedGoalKey, CONTAINER_METRIC_KEY } from "../engine/statistics.js";
+import { modelFacts, fmtServerCapacity } from '../reports/modelText.js';
 import { summarizeContainerSeries } from "../engine/containerSeriesStats.js";
 import { MAX_STUDY_REPLICATIONS } from "../engine/sweep-params.js";
 import { SUMMARY_METRIC_FIELDS } from "../contracts/study";
@@ -1842,6 +1843,7 @@ export function buildModelDescriptionPrompt(model = {}, results = {}) {
   );
   const hasContainers = Array.isArray(model.containerTypes) && model.containerTypes.length > 0;
   const hasFailures = (model.entityTypes || []).some(et => et.role === 'server' && et.mtbfDist);
+  const hasWeeklyPattern = (model.entityTypes || []).some(et => et.role === 'server' && et.schedulePattern?.type === 'weekly');
   const hasPriority = (model.queues || []).some(q => q.discipline && q.discipline !== 'FIFO');
   const summary = getSummary(results);
   const isPlanBased = summary.avgPlanDeviation != null ||
@@ -1856,9 +1858,15 @@ export function buildModelDescriptionPrompt(model = {}, results = {}) {
       role: et.role,
       ...(et.role === 'server' ? { count: et.count } : {}),
     })),
+    // How each resource is staffed, whether it breaks down, and what waiting rules apply.
+    ...(() => { const f = modelFacts(model); return {
+      ...(f.resources.length ? { resources: f.resources } : {}),
+      ...(f.queueRules.length ? { queueRules: f.queueRules } : {}),
+      ...(f.sections.length ? { stages: f.sections } : {}),
+    }; })(),
     queues: (model.queues || []).map(q => ({ name: q.name, discipline: q.discipline || 'FIFO' })),
     goals: (model.goals || []).filter(g => g.label || g.metric).map(g => ({ label: g.label || (g.scope?.name ? `${g.scope.name} — ${g.metric}` : g.metric), target: g.target })),
-    features: { hasCost, hasShifts, hasContainers, hasFailures, hasPriority, isPlanBased },
+    features: { hasCost, hasShifts: hasShifts || hasWeeklyPattern, hasContainers, hasFailures, hasPriority, isPlanBased },
   };
 
   const system = [
@@ -1871,6 +1879,7 @@ export function buildModelDescriptionPrompt(model = {}, results = {}) {
       ? "The model is driven by a pre-planned timetable or schedule — mention that results are based on the planned service timetable."
       : "",
     "If notable features are present (priority queuing, equipment failures, shift patterns, cost tracking), mention them in plain language.",
+    "When a resource can break down, say which one, roughly how often and how long a repair takes, using the figures given. When people give up waiting or decline to join a queue, say where. If stages are listed, use their names and descriptions to explain the flow.",
     "Do NOT interpret results — this is a description of what is modelled, not what the results show.",
     "Do NOT use technical simulation terms such as B-event, C-event, macro, ARRIVE, COMPLETE, FEL, DES, or entity.",
     "Tone: professional, clear, suitable for a board-level management report.",
@@ -1959,7 +1968,8 @@ export function buildModelQueryPrompt(question, model = {}, history = [], contex
         ...(a.defaultValue != null && a.defaultValue !== '' ? { defaultValue: a.defaultValue } : {}),
       }));
       if (attrs.length) entry.attributes = attrs;
-      if (et.mtbfDist) entry.failureModel = { mtbfDist: et.mtbfDist, mttrDist: et.mttrDist, failureScope: et.failureScope || "unit" };
+      if (et.mtbfDist) entry.failureModel = { mtbfDist: et.mtbfDist, mtbfParams: et.mtbfDistParams, mttrDist: et.mttrDist, mttrParams: et.mttrDistParams, failureScope: et.failureScope || "unit" };
+      if (et.role === 'server' && (et.schedulePattern || (Array.isArray(et.shiftSchedule) && et.shiftSchedule.length))) entry.capacityOverTime = fmtServerCapacity(et);
       if (et.turnaroundDist) entry.turnaround = { dist: et.turnaroundDist, params: et.turnaroundDistParams };
       return entry;
     });
