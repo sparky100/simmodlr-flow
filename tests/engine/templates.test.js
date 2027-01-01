@@ -196,3 +196,45 @@ describe('Specific template properties', () => {
     });
   });
 });
+
+describe('Production line templates', () => {
+  const run = (id, patch = m => m) => {
+    const t = patch(structuredClone(TEMPLATES.find(t => t.id === id)));
+    const d = t.experimentDefaults;
+    return buildEngine(t, 7, d.warmupPeriod, d.maxSimTime, null, 100000, 100000).runAll().summary;
+  };
+
+  it('stay inside the Free plan run length (10,000 time units)', () => {
+    for (const id of ['production-line', 'production-line-rework']) {
+      expect(TEMPLATES.find(t => t.id === id).experimentDefaults.maxSimTime).toBeLessThanOrEqual(10000);
+    }
+  });
+
+  it('Production Line: machining is the busiest station and breakdowns happen', () => {
+    const s = run('production-line');
+    expect(s.served).toBeGreaterThan(900);
+    const u = s.perResource;
+    expect(u.Machine.utilisation).toBeGreaterThan(u.Cutter.utilisation);
+    expect(u.Machine.utilisation).toBeGreaterThan(u.Assembler.utilisation);
+    expect(u.Machine.failureCount).toBeGreaterThan(0);
+  });
+
+  it('Production Line: a third machine cuts the wait', () => {
+    const base = run('production-line');
+    const more = run('production-line', m => { m.entityTypes.find(e => e.name === 'Machine').count = 3; return m; });
+    expect(more.avgWait).toBeLessThan(base.avgWait);
+  });
+
+  it('Rework line: roughly 10% of inspections send a job to rework, and a higher failure rate loads rework', () => {
+    const base = run('production-line-rework');
+    const share = base.activityCounts.c_rework.count / base.activityCounts.c_inspect.count;
+    expect(share).toBeGreaterThan(0.05);
+    expect(share).toBeLessThan(0.16);
+    const worse = run('production-line-rework', m => {
+      m.bEvents.find(b => b.id === 'b_inspect_done').probabilisticRouting = [
+        { probability: 0.7, queueName: 'PackingQueue' }, { probability: 0.3, queueName: 'ReworkQueue' }];
+      return m;
+    });
+    expect(worse.perResource.Rework.utilisation).toBeGreaterThan(base.perResource.Rework.utilisation);
+  });
+});

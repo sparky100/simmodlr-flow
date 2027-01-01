@@ -17,6 +17,7 @@ Each template teaches a different modelling concept — from a single queue thro
 | v1.4 | Sprint 33 / later | Four new templates added: Surgical Suite (COSEIZE multi-resource seize), Order Fulfillment (MATCH entity sync, EDD discipline), London Underground Live TfL (real-time schedule injection from TfL API), Airport Arrivals Live OpenSky (real-time inter-arrival calibration from OpenSky Network). |
 | v1.5 | 2026-10 | World Oil Network — Hormuz Closure added (Logistics, advanced reference model): built from `reference-models/world-oil-network/`, the same model `npm run test:reference` checks. Its documentation is copied into the model's Notes (Overview tab). |
 | v1.6 | Sprint 99 | Priority ED with Balking documented: trauma codes now use preempt-and-assign `ASSIGN(TraumaQueue, Doctor, PREEMPT, PRIORITY(priority))` — no `traumaInService` counter or gating "Preempt for Trauma" event. |
+| v1.7 | 2027-01 | Two manufacturing starters added: Production Line (four stations, a bottleneck and breakdowns) and Production Line with Inspection and Rework. Invented figures, built to be edited and re-run. |
 
 ---
 
@@ -499,6 +500,34 @@ Patients arrive every 4 minutes (exponential) with a `priority` attribute drawn 
 - `COMPLETE()`
 
 **Key metric:** use the goal-aware sweep on Doctor count to find the minimum staffing that meets both goals.
+
+---
+
+## 25. Production Line (NEW — v1.7)
+
+**Concept:** A serial production line where one slow station sets the pace. A good starting point for your own line: change it and run it again.
+
+Jobs arrive every 7 minutes on average and pass through four stations in order: cutting (1 station, Triangular(3, 5, 6) min), machining (2 machines, Triangular(8, 11, 16) min), assembly (2 stations, Triangular(8, 10, 14) min) and packing (1 station, Uniform(2, 4) min). Each job waits in a queue in front of each station. Machines break down (MTBF 240 min, MTTR 20 min). The line runs around the clock; time is in minutes, and a run covers about 6.7 days after a 16-hour warm-up.
+
+**What to watch:** Utilisation per station (machining is the busiest, about 83%) and the queue in front of machining. **Things to try:** add a third machine; make jobs arrive every 5 minutes and see which queue grows first; raise MTTR to 60.
+
+**Entity types:** Job (customer), Cutter (1), Machine (2, with `mtbfDist`/`mttrDist`), Assembler (2), Packer (1)
+
+**Limitations:** The figures are invented, not from a real plant. Space between stations is unlimited, and there are no changeovers, shifts or material shortages.
+
+---
+
+## 26. Production Line with Inspection and Rework (NEW — v1.7)
+
+**Concept:** A quality check with a rework loop: what a failure rate does to the whole line.
+
+Jobs arrive every 7 minutes and are machined (2 machines, Triangular(8, 11, 16) min), then inspected (1 inspector, Uniform(2, 4) min). Inspection sends about 10% of jobs to a rework station (Triangular(10, 15, 25) min); reworked jobs are inspected again, so a job can fail more than once. Jobs that pass are packed (Uniform(2, 4) min).
+
+**What to watch:** Inspector utilisation, rework utilisation and the journeys in the results (most jobs go straight through, some loop once or twice). **Things to try:** open the *Inspection Done* event and change the 90/10 split to 70/30, or add a second inspector or rework station.
+
+**Entity types:** Job (customer), Machine (2), Inspector (1), Rework (1), Packer (1)
+
+**Limitations:** The figures are invented. There is no scrap, no breakdowns, and space between stations is unlimited.
 
 ---
 
