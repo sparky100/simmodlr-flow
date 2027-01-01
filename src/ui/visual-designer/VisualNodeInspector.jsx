@@ -6,7 +6,7 @@ import { reorderCEventByPriority } from "../editors/helpers.jsx";
 import { VISUAL_NODE_TYPES, conditionLabel } from "./graph.js";
 import { classifyActivityEffect, macroCalls } from "../../model/macroParser.js";
 import { parsePreemptOptions } from "../../engine/preemptAssign.js";
-import { describeBalking, describeReneging, hasBalking, hasReneging } from "../../model/balkRenegeFormat.js";
+import { describeBalking, hasReneging } from "../../model/balkRenegeFormat.js";
 import { summarizeBEventEffect } from "../../model/effectSummary.js";
 import { summarizePattern } from "../../engine/schedule-pattern.js";
 import { useTheme } from "../shared/ThemeContext.jsx";
@@ -163,6 +163,26 @@ const DEFINE_TAB_IDS = { Queues: "queues", "Bound Events": "bevents", "Condition
 function goTo(onGoToDefine, tabLabel, entityId) {
   const tabId = DEFINE_TAB_IDS[tabLabel];
   return onGoToDefine && tabId ? () => onGoToDefine(tabId, entityId) : undefined;
+}
+
+// A plain on/off switch for a simple setting the inspector now edits itself
+// (reneging, breakdowns). Several-part settings stay behind a DefinePointer.
+function ToggleRow({ label, checked, onChange, disabled }) {
+  const { C, FONT } = useTheme();
+  return (
+    <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: FONT, fontSize: 12, color: checked ? C.text : C.muted, cursor: disabled ? "default" : "pointer" }}>
+      <input type="checkbox" checked={!!checked} disabled={disabled} onChange={e => onChange?.(e.target.checked)} />
+      {label}
+    </label>
+  );
+}
+
+// A percentage 0-100, or "" (none) when blank/invalid.
+function percentTransform(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  const n = parseFloat(trimmed);
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? String(n) : "";
 }
 
 // Coerces to a positive integer string, falling back to fallback when the input is empty/invalid.
@@ -398,18 +418,38 @@ export function VisualNodeInspector({ model, graph, selectedNodeId, canEdit, onP
           )}
           <CommitField label="Description" value={queue.description} disabled={!canEdit} multiline
             placeholder="Not set." onChange={value => onPatchNode(node, { description: value })} />
-          <DefinePointer
-            label="Balking" color={hasBalking(queue) ? C.amber : C.muted}
-            summary={hasBalking(queue) ? describeBalking(queue) : "Not configured — all arrivals join."}
-            tab="Queues"
-            onGoTo={goTo(onGoToDefine, "Queues", queue.id)}
-          />
-          <DefinePointer
-            label="Reneging" color={hasReneging(queue) ? C.amber : C.muted}
-            summary={hasReneging(queue) ? `Abandons after ${describeReneging(queue)}` : "Not configured — entities never abandon this queue."}
-            tab="Queues"
-            onGoTo={goTo(onGoToDefine, "Queues", queue.id)}
-          />
+          {queue.balkCondition ? (
+            <DefinePointer
+              label="Balking" color={C.amber}
+              summary={`${describeBalking(queue)}. A condition-based balk has several parts, so it is edited in Queues.`}
+              tab="Queues"
+              onGoTo={goTo(onGoToDefine, "Queues", queue.id)}
+            />
+          ) : (
+            <CommitField
+              label="Balking: % of arrivals that don't join (blank = none)"
+              value={queue.balkProbability != null && queue.balkProbability !== "" && !Number.isNaN(Number(queue.balkProbability))
+                ? String(Math.round(Number(queue.balkProbability) * 10000) / 100) : ""}
+              disabled={!canEdit}
+              placeholder="None"
+              transform={percentTransform}
+              onChange={value => onPatchNode(node, { balkProbability: value === "" ? null : Number(value) / 100 })}
+            />
+          )}
+          <ToggleRow label="Reneging (waiting entities give up)" checked={hasReneging(queue)} disabled={!canEdit}
+            onChange={on => onPatchNode(node, { renege: on ? { dist: "Exponential", distParams: { mean: "10" } } : null })} />
+          {hasReneging(queue) && (
+            <>
+              <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.5, color: C.muted, textTransform: "uppercase", fontFamily: FONT }}>
+                Patience before giving up
+              </div>
+              <DistPicker
+                value={{ dist: queue.renegeDist, distParams: queue.renegeDistParams || {} }}
+                onChange={canEdit ? value => onPatchNode(node, { renege: value }) : () => {}}
+                compact
+              />
+            </>
+          )}
         </>
       )}
 
@@ -520,13 +560,41 @@ export function VisualNodeInspector({ model, graph, selectedNodeId, canEdit, onP
               })()}
               {(() => {
                 const selServer = servers.find(s => s.name === activityServer);
-                if (!selServer?.mtbfDist) return null;
-                const scope = selServer.failureScope || "unit";
+                if (!selServer) return null;
+                const sharedBy = (model.cEvents || []).filter(ce => ce.id !== cEvent.id
+                  && macroCalls(ce.effect || "").some(call => call.macro === "ASSIGN" && call.args[1] === selServer.name)).length;
+                const sharedNote = sharedBy > 0 ? `Shared setting: also applies to ${sharedBy} other service${sharedBy === 1 ? "" : "s"} using ${selServer.name}.` : "";
+                const hasShifts = (Array.isArray(selServer.schedulePattern?.periods) && selServer.schedulePattern.periods.length > 0)
+                  || (Array.isArray(selServer.shiftSchedule) && selServer.shiftSchedule.length > 0);
+                const failing = !!selServer.mtbfDist;
                 return (
-                  <DefinePointer label="Failure Model" color={C.red}
-                    status={scope === "unit" ? "per unit" : "pool"}
-                    summary={`MTBF: ${selServer.mtbfDist}(${Object.values(selServer.mtbfDistParams || {}).join(", ")}) · MTTR: ${selServer.mttrDist}(${Object.values(selServer.mttrDistParams || {}).join(", ")})`}
-                    tab="Entity Types" onGoTo={goTo(onGoToDefine, "Entity Types", selServer.id)} />
+                  <>
+                    {!hasShifts && (
+                      <CommitField label={`Number of ${selServer.name} servers`} value={String(selServer.count || 1)} disabled={!canEdit}
+                        transform={positiveIntTransform("1")}
+                        onChange={value => onPatchNode(node, { serverSettings: { count: parseInt(value, 10) || 1 } })} />
+                    )}
+                    <ToggleRow label="Breakdowns (servers fail and are repaired)" checked={failing} disabled={!canEdit}
+                      onChange={on => onPatchNode(node, { serverSettings: { failure: on ? { failureScope: "unit", mtbfDist: "Exponential", mtbfDistParams: { mean: "120" }, mttrDist: "Exponential", mttrDistParams: { mean: "20" } } : null } })} />
+                    {failing && (
+                      <>
+                        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.5, color: C.muted, textTransform: "uppercase", fontFamily: FONT }}>Time between failures</div>
+                        <DistPicker value={{ dist: selServer.mtbfDist, distParams: selServer.mtbfDistParams || {} }} compact
+                          onChange={canEdit ? value => onPatchNode(node, { serverSettings: { failure: { mtbfDist: value.dist, mtbfDistParams: value.distParams } } }) : () => {}} />
+                        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.5, color: C.muted, textTransform: "uppercase", fontFamily: FONT }}>Time to repair</div>
+                        <DistPicker value={{ dist: selServer.mttrDist || "Exponential", distParams: selServer.mttrDistParams || {} }} compact
+                          onChange={canEdit ? value => onPatchNode(node, { serverSettings: { failure: { mttrDist: value.dist, mttrDistParams: value.distParams } } }) : () => {}} />
+                        <SelectField label="Failures hit" value={selServer.failureScope || "unit"} disabled={!canEdit}
+                          onChange={value => onPatchNode(node, { serverSettings: { failure: { failureScope: value } } })}>
+                          <option value="unit">One server at a time</option>
+                          <option value="pool">The whole pool</option>
+                        </SelectField>
+                      </>
+                    )}
+                    {(failing || !hasShifts) && sharedNote && (
+                      <div style={{ fontSize: 10, color: C.muted, fontFamily: FONT, fontStyle: "italic" }}>{sharedNote}</div>
+                    )}
+                  </>
                 );
               })()}
               <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>

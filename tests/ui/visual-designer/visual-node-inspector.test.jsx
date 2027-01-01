@@ -335,15 +335,15 @@ describe('VisualNodeInspector — advanced activity effects', () => {
 // Balking/reneging are edited only in Define (Queues tab) — the Inspector
 // shows a read-only "edit in Define" pointer with the current value (or a
 // "not configured" state) rather than silently omitting them.
-describe('VisualNodeInspector — queue balking/reneging pointers and inline description', () => {
+describe('VisualNodeInspector — queue balking/reneging settings and inline description', () => {
   it('shows "not configured" for balking and reneging on a plain queue, and an empty, placeholder-only description', () => {
     const model = makeModel();
     const graph = deriveGraphFromModel(model);
     const queueNode = findNode(graph, 'queue');
     render(<VisualNodeInspector model={model} graph={graph} selectedNodeId={queueNode.id} canEdit onPatchNode={vi.fn()} />);
 
-    expect(screen.getByText(/not configured — all arrivals join/i)).toBeInTheDocument();
-    expect(screen.getByText(/not configured — entities never abandon this queue/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^balking: % of arrivals/i)).toHaveValue('');
+    expect(screen.getByRole('checkbox', { name: /reneging/i })).not.toBeChecked();
     expect(screen.getByPlaceholderText('Not set.')).toBeInTheDocument(); // Description textarea, empty
   });
 
@@ -355,7 +355,7 @@ describe('VisualNodeInspector — queue balking/reneging pointers and inline des
     const queueNode = findNode(graph, 'queue');
     render(<VisualNodeInspector model={model} graph={graph} selectedNodeId={queueNode.id} canEdit onPatchNode={vi.fn()} />);
 
-    expect(screen.getByText(/15% of arrivals balk/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^balking: % of arrivals/i)).toHaveValue('15');
   });
 
   it('summarizes a condition-based balking config', () => {
@@ -383,7 +383,36 @@ describe('VisualNodeInspector — queue balking/reneging pointers and inline des
     const queueNode = findNode(graph, 'queue');
     render(<VisualNodeInspector model={model} graph={graph} selectedNodeId={queueNode.id} canEdit onPatchNode={vi.fn()} />);
 
-    expect(screen.getByText(/abandons after exp/i)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /reneging/i })).toBeChecked();
+    expect(screen.getByText(/patience before giving up/i)).toBeInTheDocument();
+  });
+
+  it('turning reneging on and typing a balk percentage patch the queue directly', () => {
+    const model = makeModel();
+    const graph = deriveGraphFromModel(model);
+    const queueNode = findNode(graph, 'queue');
+    const onPatchNode = vi.fn();
+    render(<VisualNodeInspector model={model} graph={graph} selectedNodeId={queueNode.id} canEdit onPatchNode={onPatchNode} />);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /reneging/i }));
+    expect(onPatchNode).toHaveBeenCalledWith(expect.anything(), { renege: { dist: 'Exponential', distParams: { mean: '10' } } });
+
+    const balk = screen.getByLabelText(/^balking: % of arrivals/i);
+    fireEvent.change(balk, { target: { value: '20' } });
+    fireEvent.blur(balk);
+    expect(onPatchNode).toHaveBeenCalledWith(expect.anything(), { balkProbability: 0.2 });
+  });
+
+  it('keeps a balk condition as a jump to Queues, because it has several parts', () => {
+    const model = makeModel({
+      queues: [{ id: 'queue-1', name: 'Queue 1', customerType: 'Customer', discipline: 'FIFO', balkCondition: { variable: 'Entity.severity', operator: '<', value: 3 } }],
+    });
+    const graph = deriveGraphFromModel(model);
+    const queueNode = findNode(graph, 'queue');
+    render(<VisualNodeInspector model={model} graph={graph} selectedNodeId={queueNode.id} canEdit onPatchNode={vi.fn()} onGoToDefine={vi.fn()} />);
+
+    expect(screen.queryByLabelText(/^balking: % of arrivals/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /edit in the queues tab/i })).toBeInTheDocument();
   });
 
   it('shows a queue\'s description inline, editable', () => {
@@ -530,7 +559,7 @@ describe('VisualNodeInspector — source/sink Effect and Loop Guard pointers', (
 describe('VisualNodeInspector — DefinePointer jump links', () => {
   it('renders "Edit in the X tab" pointers as plain text when onGoToDefine is omitted', () => {
     const model = makeModel({
-      queues: [{ id: 'queue-1', name: 'Queue 1', customerType: 'Customer', discipline: 'FIFO', description: 'Overflow buffer.' }],
+      queues: [{ id: 'queue-1', name: 'Queue 1', customerType: 'Customer', discipline: 'FIFO', description: 'Overflow buffer.', balkCondition: { variable: 'Entity.severity', operator: '<', value: 3 } }],
     });
     const graph = deriveGraphFromModel(model);
     const queueNode = findNode(graph, 'queue');
@@ -542,7 +571,7 @@ describe('VisualNodeInspector — DefinePointer jump links', () => {
 
   it('clicking a queue\'s "Edit in the Queues tab" link calls onGoToDefine with the queue tab id and the queue\'s id', () => {
     const model = makeModel({
-      queues: [{ id: 'queue-1', name: 'Queue 1', customerType: 'Customer', discipline: 'FIFO', description: 'Overflow buffer.' }],
+      queues: [{ id: 'queue-1', name: 'Queue 1', customerType: 'Customer', discipline: 'FIFO', description: 'Overflow buffer.', balkCondition: { variable: 'Entity.severity', operator: '<', value: 3 } }],
     });
     const graph = deriveGraphFromModel(model);
     const queueNode = findNode(graph, 'queue');
@@ -691,5 +720,29 @@ describe('VisualNodeInspector — honest source schedule summary', () => {
     expect(screen.getByText('named schedule')).toBeInTheDocument();
     expect(screen.getByText(/arrival times come from a named timetable schedule/i)).toBeInTheDocument();
     expect(screen.queryByText('Inter-arrival time')).not.toBeInTheDocument();
+  });
+});
+
+describe('VisualNodeInspector — server pool size and breakdowns', () => {
+  it('edits pool size and switches breakdowns on from the activity, saying the setting is shared', () => {
+    const base = makeModel();
+    const model = makeModel({
+      cEvents: [base.cEvents[0], { ...base.cEvents[0], id: 'activity-2', name: 'Review', priority: 2 }],
+    });
+    const graph = deriveGraphFromModel(model);
+    const activityNode = graph.nodes.find(n => n.type === 'activity' && n.refId === 'activity-1');
+    const onPatchNode = vi.fn();
+    render(<VisualNodeInspector model={model} graph={graph} selectedNodeId={activityNode.id} canEdit onPatchNode={onPatchNode} />);
+
+    const pool = screen.getByLabelText(/^number of .* servers$/i);
+    fireEvent.change(pool, { target: { value: '3' } });
+    fireEvent.blur(pool);
+    expect(onPatchNode).toHaveBeenCalledWith(expect.anything(), { serverSettings: { count: 3 } });
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /breakdowns/i }));
+    expect(onPatchNode).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      serverSettings: { failure: expect.objectContaining({ mtbfDist: 'Exponential', mttrDist: 'Exponential', failureScope: 'unit' }) },
+    }));
+    expect(screen.getByText(/also applies to 1 other service/i)).toBeInTheDocument();
   });
 });

@@ -29,7 +29,7 @@ import { ResizeHandle } from "./ResizeHandle.jsx";
  *   children: import("react").ReactNode,
  * }} props
  */
-export function DockedSidePanel({ open, size, resizeLabel, overlay = false, fullScreen = false, bottomSheet = false, sheetLabel, children }) {
+export function DockedSidePanel({ open, size, resizeLabel, overlay = false, fullScreen = false, bottomSheet = false, sheetLabel, scrollInside = false, children }) {
   const { C } = useTheme();
   const [dragging, setDragging] = useState(false);
 
@@ -94,7 +94,10 @@ export function DockedSidePanel({ open, size, resizeLabel, overlay = false, full
         </div>
       )}
       {/* Fixed inner width prevents content reflow during the slide animation */}
-      <div style={{ width: size.width, borderLeft: `1px solid ${C.border}`, height: "100%", display: "flex", flexDirection: "column" }}>
+      {/* scrollInside: take the height of the row instead of adding to it, so a long
+          panel scrolls on its own and never carries the canvas beside it out of view. */}
+      <div style={{ width: size.width, borderLeft: `1px solid ${C.border}`, height: "100%", display: "flex", flexDirection: "column",
+        ...(scrollInside ? { position: "absolute", top: 0, bottom: 0, left: 0, height: "auto" } : {}) }}>
         {children}
       </div>
     </div>
