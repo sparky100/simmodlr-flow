@@ -11,6 +11,12 @@ vi.mock("../../src/db/scenarios.js", () => ({
   listScenarios: vi.fn(),
 }));
 
+const mockFetchModelSchedules = vi.hoisted(() => vi.fn());
+vi.mock("../../src/db/models.js", async () => {
+  const actual = await vi.importActual("../../src/db/models.js");
+  return { ...actual, fetchModelSchedules: mockFetchModelSchedules };
+});
+
 vi.mock("../../src/engine/replication-runner.js", () => ({
   runReplications: vi.fn(),
 }));
@@ -47,6 +53,7 @@ describe("ScenarioManagerPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     listScenarios.mockResolvedValue([]);
+    mockFetchModelSchedules.mockResolvedValue([]);
   });
 
   it("renders nothing without a signed-in user", () => {
@@ -188,5 +195,58 @@ describe("ScenarioManagerPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /compare selected/i }));
 
     expect(await screen.findByText(/engine exploded/i)).toBeInTheDocument();
+  });
+  describe("a model whose orders come from a saved timetable", () => {
+    const TIMETABLE_ID = "11111111-1111-4111-8111-111111111111";
+    const rows = Array.from({ length: 9000 }, (_, i) => ({ time: i * 4, attrs: {} }));
+    const SCHEDULED_MODEL = {
+      ...MODEL,
+      experimentDefaults: { maxSimTime: 36000, replications: 2 },
+      queues: [{ id: "q1", name: "Line", customerType: "Customer" }],
+      bEvents: [{ id: "arrive", name: "Arrive", scheduledTime: "0", effect: ["ARRIVE(Customer, Line)"], schedules: [{ eventId: "arrive", scheduleRef: TIMETABLE_ID, rows: [] }] }],
+    };
+
+    async function compareBaseAndScenario() {
+      listScenarios.mockResolvedValue([{ id: "s1", name: "Scenario A", param_deltas: [], replications: 2, base_seed: 1 }]);
+      renderPanel({ model: SCHEDULED_MODEL });
+      await screen.findByText("Scenario A");
+      fireEvent.click(screen.getByLabelText(/base model/i));
+      fireEvent.click(screen.getByRole("checkbox", { name: /scenario a/i }));
+      fireEvent.click(screen.getByRole("button", { name: /compare selected/i }));
+    }
+
+    it("runs with the timetable and a cycle limit sized for it, and says which timetable was used", async () => {
+      mockFetchModelSchedules.mockResolvedValue([
+        { id: TIMETABLE_ID, name: "Five-year orders", isDefault: true, scheduleJson: [{ eventId: "arrive", rows }] },
+      ]);
+      mockRunReplicationsOnce(repsOf([10, 11]));
+      mockRunReplicationsOnce(repsOf([12, 13]));
+
+      await compareBaseAndScenario();
+
+      await waitFor(() => expect(runReplications).toHaveBeenCalledTimes(2));
+      const opts = runReplications.mock.calls[0][0];
+      expect(opts.schedulesMap[TIMETABLE_ID].rows).toHaveLength(9000);
+      expect(opts.maxCycles).toBeGreaterThan(5000);
+      expect(await screen.findByText(/five-year orders/i)).toBeInTheDocument();
+    });
+
+    it("refuses to run, and says why, when the timetable is not there", async () => {
+      mockFetchModelSchedules.mockResolvedValue([]);
+
+      await compareBaseAndScenario();
+
+      expect(await screen.findByText(/timetable that was not found/i)).toBeInTheDocument();
+      expect(runReplications).not.toHaveBeenCalled();
+    });
+
+    it("refuses to run, and says why, when the timetable cannot be loaded", async () => {
+      mockFetchModelSchedules.mockRejectedValue(new Error("network down"));
+
+      await compareBaseAndScenario();
+
+      expect(await screen.findByText(/could not be loaded \(network down\)/i)).toBeInTheDocument();
+      expect(runReplications).not.toHaveBeenCalled();
+    });
   });
 });

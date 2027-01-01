@@ -72,6 +72,17 @@ describe('question-first page', () => {
     expect(runReplications.mock.calls[0][0].model.entityTypes.find(e => e.id === 'et_srv').count).toBe(srv.count);
   });
 
+  it('warns that the answer is partial when a run stopped at a safety limit', async () => {
+    runReplications.mockImplementation(opts => {
+      const done = reps([[1, 2, 3, 4], [2, 3, 4, 5]]);
+      done[0].result.cycleLimitReached = true;
+      setTimeout(() => opts.onComplete(done), 0);
+      return { cancel: vi.fn() };
+    });
+    renderView();
+    expect(await screen.findByText(/1 of 2 runs stopped early, so these results are partial/i)).toBeTruthy();
+  });
+
   it('reruns the model with the moved setting and says the answer is for the change', async () => {
     renderView();
     await waitFor(() => expect(screen.getByText('75%')).toBeTruthy());

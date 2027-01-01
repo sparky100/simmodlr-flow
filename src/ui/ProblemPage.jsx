@@ -18,6 +18,7 @@ import { coverageSummary } from "../engine/backing-links.js";
 import { buildGoalGapsFromResults } from "../llm/prompts.js";
 import { CI_METRICS, buildGoalOutcomes, makeBatchResult } from "./execute/executeHelpers.js";
 import { buildGoalChips } from "./public/publicOutcomes.js";
+import { EarlyStopNotice } from "./shared/EarlyStopNotice.jsx";
 import { Btn } from "./shared/components.jsx";
 import { useTheme } from "./shared/ThemeContext.jsx";
 
@@ -154,6 +155,8 @@ export function ProblemPage({ model, problem, admission, schedulesMap, warmupPer
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {ready && <EarlyStopNotice reps={ready} />}
+
       <div style={card}>
         <div style={heading}>The question</div>
         <h1 style={{ fontSize: 22, lineHeight: 1.3, fontWeight: 700, color: C.text, fontFamily: SANS, margin: "0 0 6px" }}>{problem.question}</h1>

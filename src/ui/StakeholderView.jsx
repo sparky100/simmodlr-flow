@@ -22,6 +22,7 @@ import { estimateRunComplexity } from "../engine/complexity-estimator.js";
 import { CI_METRICS, makeBatchResult } from "./execute/executeHelpers.js";
 import { SummaryCardGrid } from "./results/ResultsWorkspace.jsx";
 import { fetchModelSchedules, buildSchedulesMap } from "../db/models.js";
+import { EarlyStopNotice } from "./shared/EarlyStopNotice.jsx";
 import { Btn } from "./shared/components.jsx";
 import { useTheme } from "./shared/ThemeContext.jsx";
 import { StakeholderRunCanvas } from "./StakeholderRunCanvas.jsx";
@@ -323,6 +324,7 @@ export function StakeholderView({ model, plan = "free", isAdmin = false, tierPol
               <div style={{ fontSize: 10, color: C.muted, fontFamily: SANS, letterSpacing: 1.2, fontWeight: 700, marginBottom: 10 }}>
                 RESULTS
               </div>
+              <div style={{ marginBottom: 10 }}><EarlyStopNotice reps={outcome.reps} /></div>
               <SummaryCardGrid results={outcome.batch} replicationResults={outcome.reps} model={model} />
             </div>
           )}
