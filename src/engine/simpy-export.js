@@ -586,6 +586,8 @@ def _erlang(k, mean):
     rate = k / mean
     return sum(random.expovariate(rate) for _ in range(int(k)))
 def _lognormal(log_mean, log_sd): return random.lognormvariate(log_mean, log_sd)
+# Busy time counts only from the end of the warm-up, as Flow's utilisation does.
+def _busy_after_warmup(start, end): return max(0.0, end - max(start, WARMUP_PERIOD))
 def _entity_attr(entity, name):
     try:    return max(0.0, float(getattr(entity, name, 0.0)))
     except (TypeError, ValueError): return 0.0
@@ -896,7 +898,7 @@ QWAIT: Dict[str, int] = {}
         // is 2*D nurse-busy-seconds, not D — else utilization (resource_busy
         // / (warmup_t * capacity)) is under-reported for a quantity-seized type.
         const svcBusyLines = coseizeDefs.map((/** @type {any} */ d) =>
-          `        stats.resource_busy["${d.type}"] = stats.resource_busy.get("${d.type}", 0.0) + ${d.qty > 1 ? `${d.qty} * _svc_t` : '_svc_t'}`
+          `        stats.resource_busy["${d.type}"] = stats.resource_busy.get("${d.type}", 0.0) + ${d.qty > 1 ? `${d.qty} * ` : ''}_busy_after_warmup(env.now - _svc_t, env.now)`
         ).join('\n');
         const svcNoteLineCoseize = svcNote ? `        ${svcNote}\n` : '';
         seizeBlock =
@@ -905,7 +907,9 @@ ${hasPatience ? `    _all = simpy.AllOf(env, [${reqVars.join(', ')}])
     yield simpy.AnyOf(env, [_all, env.timeout(${patienceExpr})])  # give-up time of queue "${queueName}"
     if not _all.triggered:
         for _req in [${reqVars.join(', ')}]: _req.cancel()
-${waitDone.replace(/^    /gm, '        ')}        if env.now >= WARMUP_PERIOD: stats.reneged.append(entity)
+${waitDone.replace(/^    /gm, '        ')}        entity.sojourn_time = env.now - entity.arrival_time  # counts in time in system, as in Flow
+        entity.wait_time_acc += env.now - entity.queue_join_time
+        if env.now >= WARMUP_PERIOD: stats.reneged.append(entity)
         return
 ` : `    yield simpy.AllOf(env, [${reqVars.join(', ')}])
 `}${waitDone}    entity.service_start_time = env.now
@@ -926,7 +930,7 @@ ${svcBusyLines}
         const pre = preemptive.get(serverTypes[0]);
         const isPreempting = pre.preemptingCEvents.has(c.id ?? c.name);
         const rankNames = `(${pre.rankNames.map((/** @type {string} */ n) => JSON.stringify(n)).join(', ')},)`;
-        const busy = `stats.resource_busy["${serverTypes[0]}"] = stats.resource_busy.get("${serverTypes[0]}", 0.0) + _svc_t`;
+        const busy = `stats.resource_busy["${serverTypes[0]}"] = stats.resource_busy.get("${serverTypes[0]}", 0.0) + _busy_after_warmup(env.now - _svc_t, env.now)`;
         const onInterrupt = pre.policy === 'RESTART' ? `                pass  # RESTART: the full duration again`
           : pre.policy === 'RESAMPLE' ? `                _remaining = ${svcExpr}  # RESAMPLE: a new duration`
             : pre.policy === 'DROP' ? `                entity.queue_join_time = env.now\n                yield ${safeId(pre.dropQueue)}_store.put(entity)  # DROP:${pre.dropQueue}\n                return`
@@ -963,7 +967,9 @@ ${onInterrupt}`;
 ${hasPatience ? `        _got = yield _req | env.timeout(${patienceExpr})  # give-up time of queue "${queueName}"
         if _req not in _got:
             # gave up waiting: leaving the with-block cancels the request
-${waitDone.replace(/^    /gm, '            ')}            if env.now >= WARMUP_PERIOD: stats.reneged.append(entity)
+${waitDone.replace(/^    /gm, '            ')}            entity.sojourn_time = env.now - entity.arrival_time  # counts in time in system, as in Flow
+            entity.wait_time_acc += env.now - entity.queue_join_time
+            if env.now >= WARMUP_PERIOD: stats.reneged.append(entity)
             return
 ` : `        yield _req
 `}${waitDone.replace(/^    /gm, '        ')}        entity.service_start_time = env.now
@@ -971,7 +977,7 @@ ${waitDone.replace(/^    /gm, '            ')}            if env.now >= WARMUP_P
 ${svcNoteLine}        yield env.timeout(${svcExpr})  # service: ${svcLabel}${placeholder ? '  # NOT SUPPORTED: set service distribution' : ''}
         _svc_t = env.now - entity.service_start_time
         entity.svc_time_acc += _svc_t
-        stats.resource_busy["${serverTypes[0]}"] = stats.resource_busy.get("${serverTypes[0]}", 0.0) + _svc_t`;
+        stats.resource_busy["${serverTypes[0]}"] = stats.resource_busy.get("${serverTypes[0]}", 0.0) + _busy_after_warmup(env.now - _svc_t, env.now)`;
       }
 
       const todoNote = todoSet.has('COSEIZE') ? '' :
@@ -1303,7 +1309,8 @@ ${svcNoteLine}        yield env.timeout(${svcExpr})  # service: ${svcLabel}${pla
     return `"${s.name}": ${cap}`;
   }).join(', ');
 
-  runLines.push(`    _warmup_served = [e for e in stats.served if e.sojourn_time > 0]`);
+  // Flow's time in system averages everyone who left: served jobs and jobs that gave up.
+  runLines.push(`    _warmup_served = [e for e in stats.served + stats.reneged if e.sojourn_time > 0]`);
   runLines.push(`    _soj_vals  = [e.sojourn_time for e in _warmup_served]`);
   runLines.push(`    _wait_vals = [e.wait_time_acc for e in _warmup_served if e.wait_time_acc > 0]`);
   runLines.push(`    _svc_vals  = [e.svc_time_acc  for e in _warmup_served if e.svc_time_acc  > 0]`);

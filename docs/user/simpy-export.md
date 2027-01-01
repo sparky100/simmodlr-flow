@@ -108,7 +108,7 @@ These are initialised from the model's **Experiment Defaults** tab and can be fr
 
 **`RUN_MODE`** controls the output format of the `__main__` block:
 - `"text"` (default) — prints human-readable per-replication lines and a summary table, suitable for reading at the terminal.
-- `"json"` — prints one JSON object per line (JSONL format): one `{"type":"rep",...}` record per replication followed by a `{"type":"summary",...}` record. Designed for consumption by scripts and notebooks. The **Run in Browser** button switches to `"json"` mode automatically.
+- `"json"` — prints one JSON object per line (JSONL format): one `{"type":"rep",...}` record per replication followed by a `{"type":"summary",...}` record. Designed for consumption by scripts and notebooks.
 
 ---
 

@@ -88,7 +88,7 @@ Flow is a browser-based discrete-event simulation (DES) platform. It lets you bu
 | Record where the numbers come from | **Evidence** tab: evidence, assumptions and coverage, attached to elements and parameters |
 | Share results | A public link to one run's results dashboard |
 | Publish a model | A public page anyone can open and run in their own browser, no account needed |
-| Export model as Python code | **Access → Export SimPy** — downloads a runnable `.py` file or runs it in the browser |
+| Export model as Python code | **Access → Export SimPy** — downloads a runnable `.py` file to run on your own computer |
 | Work from a desktop AI app | **Connect AI app** — the Flow MCP lets Claude Desktop, Claude Code and other MCP apps build, check and run models |
 
 ### 1.1 The Three-Phase Method — a brief primer
@@ -446,14 +446,9 @@ Each flag includes an actionable suggestion: adding capacity, rebalancing upstre
 
 **Export and run SimPy Python.** Go to the **Access** tab and click **Export SimPy** (owners only) to open the SimPy dialog.
 
-A dialog shows whether the script is **Category 1** (complete) or **Category 2** (partial). For Category 1 models you have two options:
+A dialog shows whether the script is **Category 1** (complete) or **Category 2** (partial), and lets you **Download .py**: it saves the script as `<model-name>_simpy.py`, to run locally with `python your_model_simpy.py` after `pip install simpy`. Flow does not run SimPy scripts itself; run the script on your own computer.
 
-- **Run in Browser** — executes the SimPy script directly in your browser tab via Pyodide (Python compiled to WebAssembly). No Python installation required. A progress bar tracks each replication; when all replications finish the results are loaded into the app and available in the Results workspace alongside any JS-engine runs. The first run downloads Pyodide (~25 MB, cached afterwards); subsequent runs start immediately. Browser runs are saved to your run history with the label `SimPy  DD/MM/YYYY HH:mm` and appear in **Results → History**. The Results workspace shows enriched KPI cards for SimPy runs: Arrived, Served, Completion Rate, average wait, wait percentiles, average service time, average sojourn, per-resource utilisation, and schedule adherence for weekly-pattern resources.
-- **Download .py** — saves the script as `<model-name>_simpy.py` to run locally with `python your_model_simpy.py` after `pip install simpy`.
-
-Category 2 scripts contain macros that need manual completion. The **Run in Browser** button is disabled for Category 2 models — download the script and complete the `# TODO` sections first.
-
-The browser-run results include enriched metrics not shown in the downloaded script's text output: wait-time percentiles (P50/P90/P99), mean service time, and per-resource utilisation — the same fields shown by the JS engine results workspace.
+Category 2 scripts contain macros that need manual completion. Download the script and complete the `# TODO` sections before running it.
 
 See the full help guide at `docs/user/simpy-export.md`.
 
@@ -1054,8 +1049,8 @@ The link works the other way too: open a Bound Event in the **Bound Events** edi
 | **Warm-up period** | The initial phase of a run during which the system is reaching steady state. Statistics collected during warm-up are discarded. |
 | **LLM Bundle** | A structured Markdown document downloaded from the Export… menu that combines model definition, experiment configuration, and full results into a single file. Designed to be pasted into an LLM (Claude, ChatGPT, Gemini) for custom analysis — contains a preamble explaining the Three-Phase DES method so no additional context is needed. |
 | **Results API** | A Supabase Edge Function (`/functions/v1/results-api/`) providing authenticated read-only access to saved run and sweep results via HTTP, for use from Python, R, or BI tools. |
-| **SimPy export — Category 1** | A generated `.py` script that requires no manual editing and runs as-is after `pip install simpy`, or directly in the browser via the **Run in Browser** button. Produced when all macros in the model have a direct SimPy equivalent. |
-| **SimPy export — Category 2** | A generated `.py` script where one or more macros (RENEGE, BATCH, MATCH, FAIL, REPAIR, PREEMPT, FINISH, RENEGE_OLDEST, RELEASE_COSEIZED, or JOIN) have been replaced with annotated `# TODO` stubs. The script runs without errors but the stub sections must be completed manually before results are meaningful. The Run in Browser button is disabled for Category 2 scripts. |
+| **SimPy export — Category 1** | A generated `.py` script that requires no manual editing and runs as-is after `pip install simpy`. Produced when all macros in the model have a direct SimPy equivalent. |
+| **SimPy export — Category 2** | A generated `.py` script where one or more macros (RENEGE, BATCH, MATCH, FAIL, REPAIR, PREEMPT, FINISH, RENEGE_OLDEST, RELEASE_COSEIZED, or JOIN) have been replaced with annotated `# TODO` stubs. The script runs without errors but the stub sections must be completed manually before results are meaningful. |
 | **Starvation** | The condition where a server is idle because its input queue is empty — demand is too low to keep the server busy, not because the server is busy with another entity. Reported per-resource in the Results workspace as starvation duration and percentage. High starvation indicates upstream bottlenecks or low arrival rates relative to capacity. |
 | **Purge period** | An optional run-down phase after the simulation's Max sim time. New arrivals are stopped but the simulation continues until all queued entities are served (or until a configurable extra time limit). Used to model end-of-day or shift-end drain-down. |
 | **Schedule Adherence** | A per-resource metric comparing actual utilisation to the expected utilisation implied by the weekly schedule pattern. Shown as a colour-coded badge in resource cards (green ≤ 10 % gap, amber ≤ 25 %, red > 25 %). Only computed for server entity types with `schedulePattern.type === 'weekly'`. |
