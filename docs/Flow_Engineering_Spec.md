@@ -237,7 +237,6 @@ src/db/       ← Supabase CRUD wrappers. User-scoped queries. RLS enforced.
 | `adapters/OpenSkyAdapter.js` | OpenSky real-time flight data adapter |
 | `adapters/mockAdapter.js` | Mock adapter for testing |
 | `simpy-export.js` | Pure-function SimPy Python export (Sprint 80). No React, no DOM, no Supabase. Generates `RUN_MODE`-aware scripts with enriched `Stats` class (Sprint 85). See §3.7 for API and design. |
-| `simpy-runner-worker.js` | Pyodide Web Worker entry point (Sprint 85). Loads CPython-in-WASM from CDN, installs SimPy via `micropip`, captures JSONL stdout, streams `{type:"rep"}` / `{type:"summary"}` messages back via `postMessage`. Module worker (`type:"module"`). |
 | `ui/results/healthFlags.js` | `evaluateResultsHealth()` — deterministic post-run flag evaluation across 13 codes (H1–H13); `evaluateLiveHealth()` — lightweight per-step live flag evaluation for 7 codes (L1–L7) |
 
 ### 1.4 Three-Phase execution loop
@@ -1006,8 +1005,7 @@ Flow `DRAIN` fails immediately if container level < amount (guard). SimPy `Conta
 
 #### UI integration
 
-- `src/ui/editors/SimPyExportModal.jsx` — calls `exportToSimPy(model)` on mount; shows category badge, TODO macro list, filename, Download button, and **Run in Browser** button (Category 1 only). Progress bar streams per-replication updates; on completion calls `onResultsReady(results)` to push into ResultsWorkspace and `saveSimulationRun` to persist the run to history with label `SimPy  DD/MM/YYYY HH:mm`.
-- `src/ui/hooks/useSimPyRunner.js` — React hook managing `simpy-runner-worker.js` lifecycle. Exposes `{ run, cancel, reset, status, progress, total, results, error }`. Normalises JSONL results to ResultsWorkspace shape (`{ replications, summary, _source: "simpy" }`).
+- `src/ui/editors/SimPyExportModal.jsx` — calls `exportToSimPy(model)` on mount; shows the category badge, the TODO macro list and the warnings, and a Download button. There is no in-browser run: Flow's engine is the only engine, and the export is for taking a model away (and for the tests in `tests/engine/simpy-export-runs.test.js`, which run the script and compare it with Flow's answers).
 - `src/ui/ModelDetailHeader.jsx` — `onExportSimPy` prop; renders ⬇ SimPy button (no `canEdit` guard — export is read-only).
 - `src/ui/ModelDetail.jsx` — `showSimPyExport` state; Export SimPy row in Access tab → Export section.
 

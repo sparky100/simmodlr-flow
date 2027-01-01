@@ -384,6 +384,32 @@ describe("exportToSimPy", () => {
       expect(result.script).toContain("_exp(5)");
     });
 
+    it("fires a repeating arrival at its start time first and waits afterwards", () => {
+      const b = { ...minimalModel.bEvents[0], scheduledTime: "0", schedules: [{ dist: "Fixed", distParams: { value: "10" } }] };
+      const { script } = exportToSimPy({ ...minimalModel, bEvents: [b] });
+      const body = script.slice(script.indexOf("def arrival_Arrivals("), script.indexOf("# ── Service processes"));
+      expect(body.indexOf("entity = Customer")).toBeLessThan(body.indexOf("yield env.timeout(_fixed(10))"));
+      const late = exportToSimPy({ ...minimalModel, bEvents: [{ ...b, scheduledTime: "25" }] }).script;
+      expect(late).toContain("yield env.timeout(25)  # first firing at t=25");
+    });
+
+    it("fires an event with no schedule once, at its start time, and puts in every ARRIVE", () => {
+      const b = { id: "b1", name: "Start", scheduledTime: "3", effect: ["ARRIVE(Customer, WaitQueue)", "ARRIVE(Customer, WaitQueue)"], schedules: [] };
+      const { script } = exportToSimPy({ ...minimalModel, bEvents: [b] });
+      const body = script.slice(script.indexOf("def arrival_Start("), script.indexOf("# ── Service processes"));
+      expect(body).not.toContain("while True");
+      expect(body).toContain("yield env.timeout(3)  # fires once, at t=3");
+      expect(body.match(/yield WaitQueue_store\.put\(entity\)/g)).toHaveLength(2);
+    });
+
+    it("gives up after the queue's give-up time", () => {
+      const model = { ...minimalModel, queues: [{ id: "q1", name: "WaitQueue", renegeDist: "Exponential", renegeDistParams: { mean: "2" } }] };
+      const { script, category } = exportToSimPy(model);
+      expect(script).toContain("_got = yield _req | env.timeout(_exp(2))");
+      expect(script).toContain("stats.reneged.append(entity)");
+      expect(category).toBe(1);
+    });
+
     it("instantiates the correct entity class", () => {
       const result = exportToSimPy(minimalModel);
       expect(result.script).toContain("entity = Customer(id=_counter");
@@ -628,13 +654,26 @@ describe("exportToSimPy", () => {
       expect(result.script).toContain("WaitQueue_store = simpy.Store(env)");
     });
 
-    it("creates bounded stores for queues with a capacity", () => {
+    it("does not use a bounded Store for a queue limit (a full queue turns jobs away, it does not hold them back)", () => {
       const model = {
         ...minimalModel,
         queues: [{ id: "q1", name: "WaitQueue", capacity: "10" }],
       };
       const result = exportToSimPy(model);
-      expect(result.script).toContain("simpy.Store(env, capacity=10)");
+      expect(result.script).not.toMatch(/simpy\.Store\(env, capacity/);
+      expect(result.script).toContain('QWAIT.get("WaitQueue", 0) >= 10');
+      expect(result.script).toContain("stats.balked += 1");
+      expect(result.category).toBe(1);
+    });
+
+    it("says so when a queue limit cannot be applied (nothing serves the queue)", () => {
+      const model = {
+        ...minimalModel,
+        queues: [{ id: "q1", name: "WaitQueue", capacity: "10" }, { id: "q2", name: "Other", capacity: "3" }],
+      };
+      const result = exportToSimPy(model);
+      expect(result.warnings.some(w => /queue "Other" has a limit of 3, which the script does not apply/.test(w))).toBe(true);
+      expect(result.category).toBe(2);
     });
   });
 
@@ -919,7 +958,10 @@ describe("exportToSimPy", () => {
       };
       const result = exportToSimPy(model);
       expect(result.warnings.some(w => /NOT SUPPORTED: routing condition ".*could not be translated — branch always taken/.test(w))).toBe(true);
-      expect(result.script).toContain("# NOT SUPPORTED: translate condition string:");
+      expect(result.script).toMatch(/^ *# NOT SUPPORTED: routing condition ".*" on B-event "AfterService" could not be translated/m);
+      // The always-taken branch must still be valid Python (the explanation used to swallow the colon).
+      expect(result.script).not.toMatch(/if True +#/);
+      expect(result.category).toBe(2);
     });
 
     it("flags an untranslatable routing condition variable (e.g. a queue-length reference) as NOT SUPPORTED", () => {
@@ -936,7 +978,8 @@ describe("exportToSimPy", () => {
       };
       const result = exportToSimPy(model);
       expect(result.warnings.some(w => /NOT SUPPORTED: routing condition variable "Queue\.WaitQueue\.length"/.test(w))).toBe(true);
-      expect(result.script).toContain('# NOT SUPPORTED: translate condition variable "Queue.WaitQueue.length"');
+      expect(result.script).toMatch(/^ *# NOT SUPPORTED: routing condition variable "Queue\.WaitQueue\.length"/m);
+      expect(result.script).not.toMatch(/if True +#/);
     });
 
     it("flags a service C-event with no configured distribution (distinct from an unrecognised one)", () => {
@@ -1039,7 +1082,8 @@ describe("exportToSimPy — ASSIGN … PREEMPT (Sprint 99 Phase 3)", () => {
 
   it("makes the server a PreemptiveResource and ranks every request on it by the job's attribute", () => {
     const { script, warnings, category } = exportToSimPy(model("ASSIGN(Waiting, Doctor, PREEMPT)"));
-    expect(category).toBe(1);
+    // Partial: the run-time order of interrupted jobs differs from Flow's (KA 11 gives 13, not 15), and it says so.
+    expect(category).toBe(2);
     expect(script).toContain("Doctor_resource = simpy.PreemptiveResource(env, capacity=2)");
     expect(script).toContain("Nurse_resource = simpy.PriorityResource(env, capacity=1)");
     expect(script).toContain("def _rank(entity, names):");
@@ -1050,7 +1094,7 @@ describe("exportToSimPy — ASSIGN … PREEMPT (Sprint 99 Phase 3)", () => {
     expect(script).toContain("except simpy.Interrupt:");
     expect(script).toContain("_remaining -= _svc_t  # RESUME");
     expect(warnings.some(w => /exported as simpy\.PreemptiveResource/.test(w))).toBe(true);
-    expect(warnings.some(w => /NOT SUPPORTED: ASSIGN \.\.\. PREEMPT/.test(w))).toBe(false);
+    expect(warnings.some(w => /NOT SUPPORTED: ASSIGN \.\.\. PREEMPT/.test(w))).toBe(true);
   });
 
   it("translates RESTART, RESAMPLE and DROP:<Queue>", () => {
