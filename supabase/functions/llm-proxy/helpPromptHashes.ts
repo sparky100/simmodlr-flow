@@ -13,9 +13,9 @@ export const HELP_PROMPT_HASHES: Record<string, string> = {
   // After the question page section was added to the Flow guide (Access → The question).
   // The line above stays while builds that still send it are live.
   "f3710f878ac44efcbb39dc5f84ae2956f089d6954e891c95860f16cdaf61241d": "flow",
-  // After the Draw inspector section of the guide described the simple settings it now edits.
+  // After the Draw inspector section was updated and the removed SimPy "Run in Browser" option was taken out of the guide.
   // The lines above stay while builds that still send them are live.
-  "6b5ca51a0346031decb6790a76726120ca20dda5ee6e7693a54c8c24a36ee4f9": "flow",
+  "9d8720da81d95ffe759f0bb1e54966775e1436bc53e799a49d00fe74c408de66": "flow",
   "804d85381aedd720a1a66d5b8467f5611a2ec20e0fff9d3168b8879283963042": "loop",
   "d13cbd66d82f1ecf5a4a693f8fb2d4e9ca9d5aa823b7835a70022bb287099aeb": "lens",
   // After the "Using your own AI key" paragraph was added to each guide (Loop PR 601, Lens PR 298).

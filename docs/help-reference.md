@@ -1445,31 +1445,20 @@ The CI section is omitted for single-replication runs — there is no between-re
 
 ### What it is
 
-Exports any model as a runnable Python SimPy script, or runs it directly in the browser via Pyodide WebAssembly. Provides an independent reference implementation useful for cross-validating JS engine results.
+Exports any model as a runnable Python SimPy script to run on your own computer (Flow does not run SimPy itself). Provides an independent reference implementation useful for cross-validating JS engine results.
 
 ### Category 1 vs Category 2
 
-| Category | Meaning | "Run in Browser" available? |
-|----------|---------|----------------------------|
-| Category 1 — Complete | All macros auto-translated; script runs without edits | Yes |
-| Category 2 — Partial | Contains macros with complex Python patterns; replaced with annotated `# TODO` stubs | No — complete TODO sections in an IDE first, then run locally |
+| Category | Meaning |
+|----------|---------|
+| Category 1 — Complete | All macros auto-translated; script runs without edits |
+| Category 2 — Partial | Contains macros with complex Python patterns; replaced with annotated `# TODO` stubs. Complete the TODO sections in an IDE first, then run locally |
 
 **Category 1 supported macros:** `ARRIVE`, `ASSIGN`, `COSEIZE`, `COMPLETE`, `RELEASE`, `FILL`, `DRAIN`, `SPLIT`, `SET`, `SET_ATTR`, `COST`, `UNBATCH`.
 
 **Preempt-and-assign:** `ASSIGN(Queue, ServerType, PREEMPT, …)` is translated to `simpy.PreemptiveResource` (Category 1); see the SimPy export guide for what differs.
 
 **Category 2 macros (stubs generated):** `RENEGE`, `BATCH`, `RENEGE_OLDEST`, `MATCH`, `FAIL`, `REPAIR`, `PREEMPT`, `FINISH`, `RELEASE_COSEIZED`, `JOIN`. Note: all of these are fully implemented in the JS Three-Phase engine — they appear as stubs only because their Python translation is non-trivial to auto-generate.
-
-### Run in Browser
-
-Category 1 models can run without leaving the browser. Click **Run in Browser** in the SimPy export dialog:
-
-- First run downloads Pyodide (~25 MB WASM bundle) and caches it. Subsequent runs start immediately.
-- A progress bar shows each replication as it completes.
-- Results load into the Results workspace with a `[SimPy]` source label — same place as JS engine results.
-- Metrics available: served/reneged counts, avg sojourn, avg wait, wait P50/P90/P99, mean service time, per-resource utilisation.
-
-The **Run in Browser** button is disabled for Category 2 models. A tooltip explains that manual edits are required first.
 
 ### Output modes (RUN_MODE)
 
