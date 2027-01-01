@@ -609,6 +609,9 @@ export function estimateRunComplexity(model, options = {}) {
     stageVisitBasis,
     otherRecurringFirings,
     estimatedBEventFirings,
+    // Work multiplier for orders split into parts (see estimateSplitFanOut). Used only
+    // to size the cycle limit: the scan estimate stays as it was.
+    splitFanOut: estimateSplitFanOut(model),
     scansPerBEvent: scanBasis.scansPerBEvent,
     scanBasis: scanBasis.source,
     scanBasisDescription: scanBasis.description,
@@ -631,6 +634,25 @@ export function estimateRunComplexity(model, options = {}) {
     ],
     unknowns: Array.from(new Set(unknowns)),
   };
+}
+
+/**
+ * Product of the fan-out of every SPLIT(Type, N, Queue) in the model's effects
+ * (1 when there is none). A model that splits an order into 4 coils does up to four
+ * times the stage work per arrival. Over-counts the stages before the split, which
+ * only makes the cycle limit looser.
+ * @param {Record<string, any>|undefined} model
+ */
+function estimateSplitFanOut(model) {
+  let factor = 1;
+  for (const event of [...(model?.bEvents || []), ...(model?.cEvents || [])]) {
+    for (const call of parseCalls(event.effect)) {
+      if (call.macro !== "SPLIT") continue;
+      const n = Number(call.args[1]);
+      if (Number.isFinite(n) && n >= 2) factor *= Math.min(n, 50);
+    }
+  }
+  return factor;
 }
 
 /**
@@ -691,7 +713,9 @@ export function estimateMaxCycles(complexityEstimate, options = {}) {
   const safetyFactor = options.safetyFactor ?? 2;
   const ceiling = options.ceiling ?? 5_000_000;
   const estimated = Number(complexityEstimate?.estimatedBEventFirings) || 0;
-  return Math.min(ceiling, Math.max(floor, Math.ceil(estimated * safetyFactor)));
+  // An order split into N parts does about N times the stage work the flow trace counts.
+  const fanOut = Math.max(1, Number(complexityEstimate?.splitFanOut) || 1);
+  return Math.min(ceiling, Math.max(floor, Math.ceil(estimated * fanOut * safetyFactor)));
 }
 
 // Compares the pre-run complexity estimate against a completed run's real

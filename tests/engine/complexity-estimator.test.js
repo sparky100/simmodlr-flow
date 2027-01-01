@@ -447,3 +447,29 @@ describe("weekly arrival patterns and co-seize hand-offs", () => {
     expect(estimate.meanStageVisitsPerEntity).toBe(2);
   });
 });
+
+describe("estimateRunComplexity — SPLIT fan-out", () => {
+  const base = (effect) => ({
+    entityTypes: [{ id: "Job", name: "Job", role: "customer" }, { id: "Clerk", name: "Clerk", role: "server", count: 1 }],
+    queues: [{ id: "Line", name: "Line", customerType: "Job" }, { id: "Work", name: "Work", customerType: "Job" }],
+    bEvents: [
+      { id: "Arrive", name: "Arrive", scheduledTime: "0", effect: ["ARRIVE(Job, Line)"], schedules: [{ eventId: "Arrive", dist: "Exponential", distParams: { mean: "10" } }] },
+      { id: "Done", name: "Done", scheduledTime: "9999", effect: ["COMPLETE()"], schedules: [] },
+      { id: "Booked", name: "Booked", scheduledTime: "9999", effect, schedules: [], probabilisticRouting: [{ probability: 1, queueName: "Work" }] },
+    ],
+    cEvents: [
+      { id: "Book", name: "Book", priority: 1, condition: "queue(Line).length > 0", effect: ["DELAY(Line)"], cSchedules: [{ eventId: "Booked", useEntityCtx: true, dist: "Fixed", distParams: { value: "0" } }] },
+      { id: "Serve", name: "Serve", priority: 2, condition: "queue(Work).length > 0 AND idle(Clerk).count > 0", effect: ["ASSIGN(Work, Clerk)"], cSchedules: [{ eventId: "Done", useEntityCtx: true, dist: "Fixed", distParams: { value: "1" } }] },
+    ],
+  });
+
+  it("counts the extra work of an order split into coils", () => {
+    const plain = estimateRunComplexity(base(["RELEASE(Clerk, Work)"]), { maxSimTime: 10000 });
+    const split = estimateRunComplexity(base(["SPLIT(Job, 4, Work)"]), { maxSimTime: 10000 });
+    expect(split.splitFanOut).toBe(4);
+    expect(plain.splitFanOut).toBe(1);
+    expect(estimateMaxCycles(split)).toBe(estimateMaxCycles(plain) * 4);
+    // The scan estimate, and so the run-size warnings, are not inflated by the split.
+    expect(split.estimatedCEventScans).toBe(plain.estimatedCEventScans);
+  });
+});

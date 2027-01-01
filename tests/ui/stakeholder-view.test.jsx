@@ -210,4 +210,31 @@ describe('StakeholderView — Watch it run', () => {
     expect(screen.getByRole('button', { name: /run the simulation/i })).toBeInTheDocument();
     expect(screen.queryByTestId('execute-canvas')).not.toBeInTheDocument();
   });
+  it('sizes the engine cycle limit from a saved timetable, not just rows inside the model', async () => {
+    // Arrivals come from a named schedule, so the model itself holds no rows. Before the
+    // fix the estimate saw no arrivals and the cycle limit fell to its 5,000 floor.
+    const rows = Array.from({ length: 9000 }, (_, i) => ({ time: i * 4, attrs: {} }));
+    const arrive = validModel.bEvents.find(b => (b.effect || []).some(e => String(e).startsWith('ARRIVE')));
+    const scheduled = {
+      ...validModel,
+      experimentDefaults: { replications: 1, maxSimTime: 36000, warmupPeriod: 0 },
+      bEvents: validModel.bEvents.map(b => (b === arrive
+        ? { ...b, schedules: [{ eventId: b.id, scheduleRef: 'S1', rows: [] }] }
+        : b)),
+    };
+    runReplications.mockImplementation(opts => {
+      opts.onComplete(repsOf([3.0]));
+      return { cancel: vi.fn() };
+    });
+
+    render(
+      <ThemeProvider>
+        <StakeholderView model={scheduled} plan="pro" onBack={vi.fn()} schedulesMap={{ S1: { eventId: arrive.id, rows } }} />
+      </ThemeProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /run the simulation/i }));
+    await screen.findByText('RESULTS');
+
+    expect(runReplications.mock.calls[0][0].maxCycles).toBeGreaterThan(5000);
+  });
 });
