@@ -537,15 +537,15 @@ describe("exportToSimPy", () => {
 
       it("scales resource_busy accounting by qty for the quantity-seized type", () => {
         const result = exportToSimPy(qtyModel);
-        expect(result.script).toContain('stats.resource_busy["Nurse"] = stats.resource_busy.get("Nurse", 0.0) + 2 * _svc_t');
-        expect(result.script).not.toContain('stats.resource_busy["Nurse"] = stats.resource_busy.get("Nurse", 0.0) + _svc_t');
-        expect(result.script).toContain('stats.resource_busy["Doctor"] = stats.resource_busy.get("Doctor", 0.0) + _svc_t');
+        expect(result.script).toContain('stats.resource_busy["Nurse"] = stats.resource_busy.get("Nurse", 0.0) + 2 * _busy_after_warmup(env.now - _svc_t, env.now)');
+        expect(result.script).not.toContain('stats.resource_busy["Nurse"] = stats.resource_busy.get("Nurse", 0.0) + _busy_after_warmup(env.now - _svc_t, env.now)');
+        expect(result.script).toContain('stats.resource_busy["Doctor"] = stats.resource_busy.get("Doctor", 0.0) + _busy_after_warmup(env.now - _svc_t, env.now)');
       });
 
       it("default quantity (no :N) stays byte-identical to before (regression)", () => {
         const result = exportToSimPy(coseizeModel);
-        expect(result.script).toContain('stats.resource_busy["Doctor"] = stats.resource_busy.get("Doctor", 0.0) + _svc_t');
-        expect(result.script).toContain('stats.resource_busy["Nurse"] = stats.resource_busy.get("Nurse", 0.0) + _svc_t');
+        expect(result.script).toContain('stats.resource_busy["Doctor"] = stats.resource_busy.get("Doctor", 0.0) + _busy_after_warmup(env.now - _svc_t, env.now)');
+        expect(result.script).toContain('stats.resource_busy["Nurse"] = stats.resource_busy.get("Nurse", 0.0) + _busy_after_warmup(env.now - _svc_t, env.now)');
       });
     });
 
