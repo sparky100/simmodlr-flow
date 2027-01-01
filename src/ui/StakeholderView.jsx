@@ -18,6 +18,7 @@ import { runReplications } from "../engine/replication-runner.js";
 import { summarizeReplicationResults } from "../engine/statistics.js";
 import { estimateMaxCycles } from "../engine/complexity-estimator.js";
 import { getRunAdmission } from "../engine/run-admission.js";
+import { estimateRunComplexity } from "../engine/complexity-estimator.js";
 import { CI_METRICS, makeBatchResult } from "./execute/executeHelpers.js";
 import { SummaryCardGrid } from "./results/ResultsWorkspace.jsx";
 import { fetchModelSchedules, buildSchedulesMap } from "../db/models.js";
@@ -60,12 +61,22 @@ export function StakeholderView({ model, plan = "free", isAdmin = false, tierPol
   // viewer never chose the count, the owner's defaults did.
   const admission = useMemo(() => {
     const base = { warmupPeriod, maxSimTime, terminationMode, terminationCondition, plan, isAdmin, tierPolicies };
-    const first = getRunAdmission(model, { ...base, replications: desiredReplications });
+    // A model whose arrivals come from a saved timetable has no rows in the model
+    // itself. The run-size estimate has to see the timetable, otherwise it counts
+    // almost no arrivals and the engine's cycle limit drops to its 5,000 floor, which
+    // stops a long run early. getRunAdmission does not take a schedules map, so the
+    // estimate is built here and handed in.
+    const admit = (reps) => getRunAdmission(model, {
+      ...base,
+      replications: reps,
+      complexityEstimate: estimateRunComplexity(model, { terminationMode, maxSimTime, replications: reps, schedulesMap: schedulesState.map }),
+    });
+    const first = admit(desiredReplications);
     const cap = first.tierPolicy?.maxReplications;
     const replications = cap ? Math.min(desiredReplications, cap) : desiredReplications;
-    const final = replications === desiredReplications ? first : getRunAdmission(model, { ...base, replications });
+    const final = replications === desiredReplications ? first : admit(replications);
     return { ...final, replications };
-  }, [model, warmupPeriod, maxSimTime, terminationMode, terminationCondition, plan, isAdmin, tierPolicies, desiredReplications]);
+  }, [model, warmupPeriod, maxSimTime, terminationMode, terminationCondition, plan, isAdmin, tierPolicies, desiredReplications, schedulesState.map]);
 
   const blocked = admission.hardErrors.length > 0;
 
