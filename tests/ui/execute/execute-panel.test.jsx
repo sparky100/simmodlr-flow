@@ -7,6 +7,7 @@ const mockSaveSimulationRun = vi.hoisted(() => vi.fn().mockResolvedValue('saved-
 const mockFetchRunHistory = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
 const mockFetchUserSettings = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
 const mockStreamNarrative = vi.hoisted(() => vi.fn());
+const mockFetchModelSchedules = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../src/engine/replication-runner.js', () => ({
   runReplications: mockRunReplications,
@@ -23,7 +24,7 @@ vi.mock('../../../src/db/models.js', () => ({
   updateExperiment: vi.fn().mockResolvedValue({}),
   cloneExperiment: vi.fn().mockResolvedValue({}),
   deleteExperiment: vi.fn().mockResolvedValue({ ok: true }),
-  fetchModelSchedules: vi.fn().mockResolvedValue([]),
+  fetchModelSchedules: mockFetchModelSchedules,
   buildSchedulesMap: vi.fn().mockReturnValue({}),
 }));
 
@@ -68,6 +69,8 @@ describe('ExecutePanel', () => {
     mockFetchRunHistory.mockReset();
     mockFetchUserSettings.mockReset();
     mockStreamNarrative.mockReset();
+    mockFetchModelSchedules.mockReset();
+    mockFetchModelSchedules.mockResolvedValue([]);
     mockSaveSimulationRun.mockResolvedValue('saved-run-id');
     mockFetchRunHistory.mockImplementation(() => new Promise(() => {}));
     mockFetchUserSettings.mockImplementation(() => new Promise(() => {}));
@@ -81,6 +84,25 @@ describe('ExecutePanel', () => {
     expect(screen.getByRole('button', { name: /^studies$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /batch run/i })).toBeInTheDocument();
     expect(screen.getByText(/run or step/i)).toBeInTheDocument();
+  });
+
+  it('will not start a run while the saved timetable is still loading, so it cannot run with no orders', async () => {
+    let resolveSchedules;
+    mockFetchModelSchedules.mockReturnValue(new Promise(r => { resolveSchedules = r; }));
+    const scheduledModel = {
+      ...validModel,
+      bEvents: validModel.bEvents.map(b => b.id === 'b_arrive' ? { ...b, schedules: [{ eventId: 'b_arrive', scheduleRef: 'tt-1', rows: [] }] } : b),
+    };
+    render(<ExecutePanel model={scheduledModel} modelId="model-1" userId="user-1" />);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /batch run/i })).toBeDisabled());
+    expect(screen.getByRole('button', { name: /^\s*step/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /auto run/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /batch run/i }));
+    expect(mockRunReplications).not.toHaveBeenCalled();
+
+    resolveSchedules([]);
+    await waitFor(() => expect(screen.getByRole('button', { name: /batch run/i })).not.toBeDisabled());
   });
 
   it('loads and persists model experiment defaults from Execute controls', () => {

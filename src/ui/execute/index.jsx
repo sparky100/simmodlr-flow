@@ -200,6 +200,9 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
 
   // ── ADR-016: Schedule selection ──────────────────────────────────────────────
   const { modelSchedules, selectedScheduleId, setSelectedScheduleId, schedulesLoading, activeSchedulesMap } = useModelSchedules(modelId, userId, schedulesVersion);
+  // A model whose arrivals come from a saved timetable must not run until that
+  // timetable has loaded, or it runs with no orders and the result looks real.
+  const timetableLoading = schedulesLoading && (model?.bEvents || []).some(b => (b.schedules || []).some(sc => sc?.scheduleRef));
 
   const sweepRunnerRef = useRef(null);
   const runSeedRef = useRef(seed);
@@ -377,6 +380,9 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
 
   const initEngine = useCallback(async () => {
     if (hasValidationErrors) return;
+    // Orders from a saved timetable arrive after the model loads. Running before
+    // then would run with no orders and look like a result.
+    if (timetableLoading) return;
     // Cancel any in-flight batch or sweep workers before rebuilding
     if (runnerRef.current) { runnerRef.current.cancel(); runnerRef.current = null; }
     if (sweepRunnerRef.current) { sweepRunnerRef.current.cancel(); sweepRunnerRef.current = null; }
@@ -436,7 +442,7 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
     setSweepResults(null);
     setSweepStatus("idle");
     setSweepProgress(null);
-  }, [model, effectiveModel, seed, hasValidationErrors, warmupPeriod, maxSimTime, terminationMode, terminationCondition, collectTimeSeries, activeSchedulesMap, purgePeriod, onRunComplete, runAdmission, effectiveCollectTrace, traceAutoDisabled]);
+  }, [timetableLoading, model, effectiveModel, seed, hasValidationErrors, warmupPeriod, maxSimTime, terminationMode, terminationCondition, collectTimeSeries, activeSchedulesMap, purgePeriod, onRunComplete, runAdmission, effectiveCollectTrace, traceAutoDisabled]);
 
   const stopAuto = useCallback(() => {
     autoRunningRef.current = false;
@@ -700,6 +706,7 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
   const doRunAll = useCallback(async () => {
     stopAuto();
     if (hasAdmissionErrors) return;
+    if (timetableLoading) return;
     if (saveInProgressRef.current) return;
     if (!modelId) {
       setSaveStatus({ state: 'error', message: '✗ No model to run' });
@@ -1057,7 +1064,7 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
       setLog(prev => [...prev, { phase: "SAVE", time: result.snap.clock, message: "✅ Local history record completed." }]);
       onRunSaved?.(null);
     }
-  }, [model, effectiveModel, parameterOverrideRecord, userId, modelId, seed, effectiveRunLabel, hasAdmissionErrors, warmupPeriod, maxSimTime, terminationMode, terminationCondition, replications, collectTimeSeries, runAdmission, effectiveResultDetailLevel, stopAuto, onRunSaved, onResultsReady, refreshRunHistory, storeRunNarrative, effectiveCollectTrace, traceAutoDisabled, purgePeriod]);
+  }, [timetableLoading, model, effectiveModel, parameterOverrideRecord, userId, modelId, seed, effectiveRunLabel, hasAdmissionErrors, warmupPeriod, maxSimTime, terminationMode, terminationCondition, replications, collectTimeSeries, runAdmission, effectiveResultDetailLevel, stopAuto, onRunSaved, onResultsReady, refreshRunHistory, storeRunNarrative, effectiveCollectTrace, traceAutoDisabled, purgePeriod]);
 
   const cancelBatch = useCallback(() => {
     if (!runnerRef.current) return;
@@ -2540,13 +2547,13 @@ const ExecutePanel = ({ model, modelId, userId, plan = "free", isAdmin = false, 
         title="Run structural checks on this model">
           Check Model
         </Btn>}
-          reset={<Btn variant="primary" onClick={initEngine} disabled={hasValidationErrors || runBusy} title="Reset simulation to initial state">⟳ Reset</Btn>}
-          step={<Btn variant="success" onClick={doStep} disabled={mode === "done" || hasValidationErrors || runBusy}> Step</Btn>}
-          auto={<Btn variant={autoRunning ? "danger" : "amber"} onClick={toggleAuto} disabled={hasValidationErrors || runBusy}>{autoRunning ? "Stop Auto" : "Auto Run"}</Btn>}
+          reset={<Btn variant="primary" onClick={initEngine} disabled={hasValidationErrors || runBusy || timetableLoading} title={timetableLoading ? "Waiting for the saved timetable to load" : "Reset simulation to initial state"}>⟳ Reset</Btn>}
+          step={<Btn variant="success" onClick={doStep} disabled={mode === "done" || hasValidationErrors || runBusy || timetableLoading} title={timetableLoading ? "Waiting for the saved timetable to load" : undefined}> Step</Btn>}
+          auto={<Btn variant={autoRunning ? "danger" : "amber"} onClick={toggleAuto} disabled={hasValidationErrors || runBusy || timetableLoading} title={timetableLoading ? "Waiting for the saved timetable to load" : undefined}>{autoRunning ? "Stop Auto" : "Auto Run"}</Btn>}
           speed={<SpeedControl speedMultiplier={speedMultiplier} setSpeedMultiplier={setSpeedMultiplier} />}
           pause={pauseControl}
-          batch={<Btn variant="ghost" onClick={doRunAll} disabled={hasAdmissionErrors || runBusy || saveStatus?.state === 'saving' || saveInProgressRef.current}
-          title="Runs all replications at full speed without canvas animation — use Auto Run to watch entities move">
+          batch={<Btn variant="ghost" onClick={doRunAll} disabled={hasAdmissionErrors || runBusy || timetableLoading || saveStatus?.state === 'saving' || saveInProgressRef.current}
+          title={timetableLoading ? "Waiting for the saved timetable to load" : "Runs all replications at full speed without canvas animation — use Auto Run to watch entities move"}>
           {hasAdmissionErrors ? `✕ ${runAdmission.hardErrors.length} blocker${runAdmission.hardErrors.length !== 1 ? "s" : ""}` : "⚡ Batch Run"}
         </Btn>}
           viewResults={canOpenResultsView && (
