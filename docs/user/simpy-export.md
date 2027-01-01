@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-06-11 (Sprint 85)
 
-simmodlr can export any model as a runnable **SimPy** Python simulation script, or execute it directly in your browser without installing Python.
+simmodlr can export any model as a runnable **SimPy** Python simulation script. There is no in-browser run: Flow is the only engine, and the export is for taking a model away.
 
 ---
 
@@ -11,8 +11,7 @@ simmodlr can export any model as a runnable **SimPy** Python simulation script, 
 1. Open a model and click **⬇ SimPy** in the top header bar, or go to
    the **Access** tab and click **Export SimPy**.
 2. A dialog shows whether the script is **Category 1** (complete) or **Category 2** (partial — needs manual finishing).
-3. Choose how to use the script:
-   - **Run in Browser** (Category 1 only) — runs the SimPy script in your browser using Pyodide WebAssembly. No Python installation needed. Results are loaded directly into the app.
+3. Download the script:
    - **Download .py** — saves `<model-name>_simpy.py` for local execution.
 4. To run locally, install SimPy first:
    ```
@@ -25,20 +24,6 @@ simmodlr can export any model as a runnable **SimPy** Python simulation script, 
 
 ---
 
-## Run in Browser
-
-Category 1 models can be executed without leaving the browser. Click **Run in Browser** in the SimPy dialog:
-
-- **First run:** Pyodide (~25 MB) and SimPy are downloaded and cached. Subsequent runs start immediately.
-- **Progress:** A bar tracks each replication as it completes.
-- **Results:** When all replications finish, results are loaded into the app and appear in the Results workspace — the same place JS-engine results appear. They carry a `[SimPy]` source label.
-- **Metrics available in browser results:** served/reneged counts, arrivals (total), completion rate (servedRatio), average sojourn, average wait, average service time, wait P50/P90/P99, and per-resource utilisation — richer than the text output of the standalone script.
-- **History:** Browser runs are saved to your run history with the label `SimPy  DD/MM/YYYY HH:mm`, identical to JS-engine runs. They appear in the history dropdown on the Execute tab.
-
-The **Run in Browser** button is disabled for Category 2 models. Complete the `# TODO` sections in your IDE first, then run locally with `python your_model_simpy.py`.
-
----
-
 ## Category 1 — Complete scripts
 
 If your model uses only fully-supported macros the export dialog shows
@@ -46,6 +31,18 @@ If your model uses only fully-supported macros the export dialog shows
 
 Supported (Category 1) macros: `ARRIVE`, `ASSIGN`, `COSEIZE`, `COMPLETE`,
 `RELEASE`, `FILL`, `DRAIN`, `SPLIT`, `SET`, `SET_ATTR`, `COST`, `UNBATCH`.
+
+Category 1 means the script gives the same answers as Flow. Our tests run the
+exported Python and compare it with Flow's engine on the test models (arrivals at
+a start time or one-off, queue limits that turn jobs away, queue give-up times,
+shifts, co-seize, delays, lengths read from a job's own value).
+
+Anything the script cannot reproduce is **not left out silently**: the dialog
+lists it as `NOT SUPPORTED` and the script becomes Category 2. Today that covers
+breakdowns (time between failures and repair), turnaround time after each job,
+routing conditions that use queue lengths or model variables, `ASSIGN … PREEMPT`,
+`ASSIGN … SCAN`, `DRAIN_PARTIAL`, and a queue limit on a queue that is not served
+by a resource.
 
 All 22 built-in templates export as Category 1 scripts, including the Appointment Clinic (Schedule distribution) and the TfL/OpenSky live-data templates.
 
@@ -85,7 +82,7 @@ The generated script contains these sections, in order:
 | Distribution samplers | `_exp`, `_uniform`, `_normal`, `_triangular`, `_fixed`, `_erlang`, `_lognormal` |
 | State variables | Module-level Python variables from the model's Model Data tab |
 | Entity dataclasses | One `@dataclass` per customer entity type, with `arrival_time`, `sojourn_time`, `service_start_time` |
-| Statistics collector | `Stats` class tracking `served`, `reneged`, `total_cost`, `resource_busy` |
+| Statistics collector | `Stats` class tracking `served`, `reneged`, `balked`, `total_cost`, `resource_busy` |
 | Arrival processes | One generator per Bound event with `ARRIVE` |
 | Service processes | One monitor + service generator pair per Conditional event with `ASSIGN` or `COSEIZE` |
 | Shift schedules | One process per server entity type with a shift schedule |
@@ -111,7 +108,7 @@ These are initialised from the model's **Experiment Defaults** tab and can be fr
 
 **`RUN_MODE`** controls the output format of the `__main__` block:
 - `"text"` (default) — prints human-readable per-replication lines and a summary table, suitable for reading at the terminal.
-- `"json"` — prints one JSON object per line (JSONL format): one `{"type":"rep",...}` record per replication followed by a `{"type":"summary",...}` record. Designed for consumption by scripts, notebooks, or the browser runner. The **Run in Browser** button switches to `"json"` mode automatically.
+- `"json"` — prints one JSON object per line (JSONL format): one `{"type":"rep",...}` record per replication followed by a `{"type":"summary",...}` record. Designed for consumption by scripts and notebooks.
 
 ---
 

@@ -21,10 +21,18 @@ const TODO_MACRO_SET = new Set([
 /** @param {Record<string, any>} model */
 export function exportToSimPy(model) {
   const todoMacros = collectTodoMacros(model);
-  const category = todoMacros.length > 0 ? 2 : 1;
+  let category = todoMacros.length > 0 ? 2 : 1;
   /** @type {string[]} */
   const warnings = [];
-  const script = buildScript(model, new Set(todoMacros), warnings);
+  let script = buildScript(model, new Set(todoMacros), warnings);
+  // A script that cannot reproduce something in the model is partial even if no
+  // macro was skipped: its numbers would differ from Flow's without telling anyone.
+  const unsupported = warnings.filter(w => /^([^:]*: )?NOT SUPPORTED/.test(w));
+  if (category === 1 && unsupported.length > 0) {
+    category = 2;
+    script = script.replace('Category 1 — complete and runnable.',
+      'Category 2 — partial; it cannot reproduce everything in the model, so its results will differ from Flow\'s.\n#   See the NOT SUPPORTED comments and the warnings shown when exporting.');
+  }
   return { script, category, todoMacros, warnings };
 }
 
@@ -141,6 +149,10 @@ function distToExpr(dist, distParams) {
     const vals = Array.isArray(p.values) ? p.values.map(Number) : [1];
     return `random.choice([${vals.join(', ')}])`;
   }
+  if (raw === 'entityattr') {
+    // The duration is read from the job itself (e.g. a drawHours column imported with the orders).
+    return `_entity_attr(entity, ${JSON.stringify(safeId(String(p.attr ?? '')))})`;
+  }
   // Piecewise and Schedule are handled specially in the caller — return safe fallback
   return `1.0`;
 }
@@ -151,8 +163,8 @@ function distUnsupportedNote(dist) {
   if (!dist) return null;
   if (normalizeDistName(dist)) return null;
   const raw = String(dist).toLowerCase().replace(/[_\s-]/g, '');
-  if (raw === 'empirical' || raw === 'piecewise' || raw === 'schedule') return null;
-  return `# NOTE: distribution "${dist}" not auto-translated — using fallback value 1.0`;
+  if (raw === 'empirical' || raw === 'piecewise' || raw === 'schedule' || raw === 'entityattr') return null;
+  return `# NOT SUPPORTED: distribution "${dist}" not auto-translated — using fallback value 1.0`;
 }
 
 // Returns true if this schedule entry uses a Piecewise distribution
@@ -345,7 +357,7 @@ function predicateToExpr(condition, warnings, context) {
   if (!condition) return 'True';
   if (typeof condition === 'string') {
     warnings.push(`NOT SUPPORTED: routing condition "${condition}"${context ? ` on ${context}` : ''} could not be translated — branch always taken`);
-    return `True  # NOT SUPPORTED: translate condition string: ${condition.replace(/\n/g, ' ')}`;
+    return 'True';
   }
   if (typeof condition !== 'object') return 'True';
 
@@ -372,7 +384,7 @@ function predicateToExpr(condition, warnings, context) {
   }
   // Queue length or other complex references
   warnings.push(`NOT SUPPORTED: routing condition variable "${variable}"${context ? ` on ${context}` : ''} could not be translated — branch always taken`);
-  return `True  # NOT SUPPORTED: translate condition variable "${variable}" ${opStr} ${JSON.stringify(value)}`;
+  return 'True';
 }
 
 // Generate routing code after service completion for one B-event
@@ -397,7 +409,11 @@ function routingCode(completionBEvent, queues, warnings, statsRef = 'stats') {
   if (routing.length > 0) {
     lines.push(`    # Conditional routing from B-event "${completionBEvent.name}"`);
     routing.forEach((/** @type {any} */ branch, /** @type {number} */ i) => {
+      const before = warnings.length;
       const cond = predicateToExpr(branch.condition, warnings, `B-event "${completionBEvent.name}"`);
+      // An untranslatable condition is always taken. The explanation goes on its
+      // own comment line: inside the `if` line it would swallow the colon.
+      for (const w of warnings.slice(before)) lines.push(`    # ${w.replace(/\n/g, ' ')}`);
       const keyword = i === 0 ? 'if' : 'elif';
       lines.push(`    ${keyword} ${cond}:`);
       if (branch.queueName) {
@@ -570,6 +586,11 @@ def _erlang(k, mean):
     rate = k / mean
     return sum(random.expovariate(rate) for _ in range(int(k)))
 def _lognormal(log_mean, log_sd): return random.lognormvariate(log_mean, log_sd)
+# Busy time counts only from the end of the warm-up, as Flow's utilisation does.
+def _busy_after_warmup(start, end): return max(0.0, end - max(start, WARMUP_PERIOD))
+def _entity_attr(entity, name):
+    try:    return max(0.0, float(getattr(entity, name, 0.0)))
+    except (TypeError, ValueError): return 0.0
 `);
 
   // ── State variables ────────────────────────────────────────────────────────
@@ -620,11 +641,35 @@ class Stats:
         self.served:     List = []
         self.reneged:    List = []
         self.total:      int  = 0
+        self.balked:     int  = 0
         self.total_cost: float = 0.0
         self.resource_busy: Dict[str, float] = {}
+
+# Jobs taken off a queue's Store that are still waiting for a resource, per queue.
+QWAIT: Dict[str, int] = {}
 `);
 
+  // Queues whose waiting jobs the script has to count (a limit, or a give-up
+  // time). Only queues read by an ordinary ASSIGN/COSEIZE can be counted: the job
+  // is counted in on every put and out when it starts service or gives up.
+  /** @type {Set<string>} */
+  const trackedQueues = new Set();
+  for (const c of cEvents) {
+    const call = findMacroCall(effectText(c.effect), 'ASSIGN') || findMacroCall(effectText(c.effect), 'COSEIZE');
+    if (!call) continue;
+    const a = call.rawArgs.split(',').map((/** @type {any} */ x) => x.trim());
+    if (call.name === 'ASSIGN' && preemptive.has(a[1])) continue;
+    const q = queues.find((/** @type {any} */ x) => (x.name || '').trim().toLowerCase() === String(a[0]).toLowerCase());
+    if (q && (q.capacity || q.renegeDist)) trackedQueues.add(safeId(q.name));
+  }
+
   // ── Arrival processes ──────────────────────────────────────────────────────
+  /** @type {Set<string>} */
+  const arrivalTargets = new Set();
+  /** @type {Set<string>} */
+  const reneHandled = new Set();
+  /** @type {Set<string>} */
+  const routedStores = new Set();
   const arrivalBEvents = bEvents.filter((/** @type {any} */ b) => /ARRIVE\s*\(/i.test(effectText(b.effect)));
   if (arrivalBEvents.length > 0) {
     const arrParts = ['# ── Arrival processes ───────────────────────────────────────────────────────'];
@@ -632,40 +677,80 @@ class Stats:
       const effT = effectText(b.effect);
       const arriveCall = findMacroCall(effT, 'ARRIVE');
       if (!arriveCall) continue;
-      const arrArgs = arriveCall.rawArgs.split(',').map((/** @type {any} */ s) => s.trim());
-      const customerTypeName = arrArgs[0];
-      const queueName = arrArgs[1] || (customerTypeName + 'Queue');
-      const storeId = safeId(queueName) + '_store';
+      // Every ARRIVE in the event fires each time the event fires (two ARRIVE
+      // effects on one event put two jobs in).
+      const arriveCalls = parseMacroCalls(effT).filter((/** @type {any} */ c) => c.name === 'ARRIVE').map((/** @type {any} */ c) => {
+        const a = c.rawArgs.split(',').map((/** @type {any} */ x) => x.trim());
+        const typeName = a[0];
+        const qName = a[1] || (typeName + 'Queue');
+        const cl = customers.find((/** @type {any} */ e) => e.name.trim().toLowerCase() === typeName.trim().toLowerCase());
+        const tq = queues.find((/** @type {any} */ q) => (q.name || '').trim().toLowerCase() === qName.trim().toLowerCase());
+        return { typeName, qName, storeId: safeId(qName) + '_store', entityClass: cl ? toPascal(cl.name) : 'Entity', queue: tq };
+      });
+      const customerTypeName = arriveCalls[0].typeName;
+      const queueName = arriveCalls[0].qName;
+      const storeId = arriveCalls[0].storeId;
       const fnName = 'arrival_' + safeId(b.name || 'process');
-      const cls = customers.find((/** @type {any} */ e) =>
-        e.name.trim().toLowerCase() === customerTypeName.trim().toLowerCase()
-      );
-      const entityClass = cls ? toPascal(cls.name) : 'Entity';
+      const entityClass = arriveCalls[0].entityClass;
+      for (const ac of arriveCalls) arrivalTargets.add(ac.storeId);
 
       // Get inter-arrival distribution from first schedule. A schedule entry with
       // top-level rows[]/times[] but no explicit `dist` is implicitly "Schedule"
-      // — mirrors phases.js's own normalization for planned absolute-time arrivals,
-      // which the SimPy export previously missed (falling back to Exponential(mean=1)
-      // and silently dropping the real planned arrivals).
+      // — mirrors phases.js's own normalization for planned absolute-time arrivals.
       const sched = (b.schedules || []).find((/** @type {any} */ s) => s.dist || s.distribution || s.rows || s.times);
       const schedHasPlan = !!(sched && (sched.rows || sched.times));
+      // An event with no schedule fires once, at its start time (the engine's
+      // one-off events, e.g. "two jobs arrive at t=0").
+      const oneOff = !sched;
       const iaDist = sched?.dist || (schedHasPlan ? 'Schedule' : 'Exponential');
       const iaParams = schedHasPlan
         ? { ...(sched.rows ? { rows: sched.rows } : { times: sched.times }), ...(sched.distParams || {}) }
         : (sched?.distParams || { mean: 1 });
-      const iaLabel = distLabel(iaDist, iaParams);
+      const iaLabel = oneOff ? 'one-off' : distLabel(iaDist, iaParams);
+      const t0 = Number.isFinite(Number(b.scheduledTime)) && b.scheduledTime !== '' && b.scheduledTime != null ? Math.max(0, Number(b.scheduledTime)) : 0;
 
-      // Check for balking — balking is configured on the queue itself (F11.2);
-      // fall back to the legacy B-event field for pre-migration models.
-      const targetQueue = queues.find((/** @type {any} */ q) => (q.name || '').trim().toLowerCase() === queueName.trim().toLowerCase());
-      const balkProb = targetQueue?.balkProbability != null ? parseFloat(targetQueue.balkProbability)
+      // Balking is configured on the queue itself (F11.2); fall back to the
+      // legacy B-event field for pre-migration models.
+      const firstQueue = arriveCalls[0].queue;
+      const balkProb = firstQueue?.balkProbability != null ? parseFloat(firstQueue.balkProbability)
         : (b.balkProbability != null ? parseFloat(b.balkProbability) : null);
 
-      let fnBody = `def ${fnName}(env, ${storeId}, stats):\n`;
-      fnBody += `    """B-event "${b.name}": ARRIVE(${customerTypeName}, ${queueName})"""\n`;
+      /** One firing of the event: every ARRIVE in it, each turned away first if its queue is full. */
+      const fireLines = (/** @type {string} */ ind) => {
+        let out = `${ind}_counter += 1\n`;
+        for (const ac of arriveCalls) {
+          const cap = ac.queue?.capacity && trackedQueues.has(safeId(ac.queue.name)) ? parseInt(String(ac.queue.capacity), 10) : null;
+          out += `${ind}if env.now >= WARMUP_PERIOD: stats.total += 1\n`;
+          if (balkProb != null && balkProb > 0 && ac === arriveCalls[0]) {
+            out += `${ind}if random.random() < ${balkProb}:  # balking probability\n`;
+            out += `${ind}    if env.now >= WARMUP_PERIOD: stats.balked += 1\n`;
+            out += `${ind}else:\n`;
+          }
+          const ind2 = (balkProb != null && balkProb > 0 && ac === arriveCalls[0]) ? ind + '    ' : ind;
+          if (cap && Number.isFinite(cap)) {
+            // A full queue turns the job away (the engine's blocking); a SimPy
+            // bounded Store would hold the arrival back instead.
+            out += `${ind2}if QWAIT.get("${safeId(ac.qName)}", 0) >= ${cap}:  # queue "${ac.qName}" is full: turn the job away\n`;
+            out += `${ind2}    if env.now >= WARMUP_PERIOD: stats.balked += 1\n`;
+            out += `${ind2}else:\n`;
+            out += `${ind2}    entity = ${ac.entityClass}(id=_counter, arrival_time=env.now)\n`;
+            out += `${ind2}    entity.queue_join_time = env.now\n`;
+            out += `${ind2}    yield ${ac.storeId}.put(entity)\n`;
+          } else {
+            out += `${ind2}entity = ${ac.entityClass}(id=_counter, arrival_time=env.now)\n`;
+            out += `${ind2}entity.queue_join_time = env.now\n`;
+            out += `${ind2}yield ${ac.storeId}.put(entity)\n`;
+          }
+        }
+        return out;
+      };
+      const storeParams = [...new Set(arriveCalls.map((/** @type {any} */ a) => a.storeId))];
+
+      let fnBody = `def ${fnName}(env, ${storeParams.join(', ')}, stats):\n`;
+      fnBody += `    """B-event "${b.name}": ${arriveCalls.map((/** @type {any} */ a) => `ARRIVE(${a.typeName}, ${a.qName})`).join('; ')}"""\n`;
       fnBody += `    _counter = 0\n`;
 
-      if (isScheduleDist({ dist: iaDist })) {
+      if (isScheduleDist({ dist: iaDist }) && !oneOff) {
         // Planned absolute-time arrivals — fire once at each scheduled time
         const rows = (iaParams?.rows || iaParams?.times?.map?.((/** @type {any} */ t, /** @type {number} */ i) => ({ time: t })) || []);
         const entries = rows.map((/** @type {any} */ r) => {
@@ -687,38 +772,29 @@ class Stats:
         fnBody += `            except AttributeError: pass\n`;
         fnBody += `        entity.queue_join_time = env.now\n`;
         fnBody += `        yield ${storeId}.put(entity)\n`;
-      } else if (isPiecewiseDist({ dist: iaDist })) {
-        // Time-varying arrivals — generate a helper function and reference it
-        const helperFn = `_piecewise_${fnName}`;
-        const periods = iaParams?.periods || [];
-        arrParts.unshift(buildPiecewiseFn(helperFn, periods, iaParams?.cycleLength));
-        fnBody += `    while True:\n`;
-        fnBody += `        yield env.timeout(${helperFn}(env.now))  # inter-arrival: ${iaLabel}\n`;
-        fnBody += `        _counter += 1\n`;
-        fnBody += `        if env.now >= WARMUP_PERIOD: stats.total += 1\n`;
-        if (balkProb != null && balkProb > 0) {
-          fnBody += `        if random.random() < ${balkProb}:  # balking probability\n`;
-          fnBody += `            continue\n`;
-        }
-        fnBody += `        entity = ${entityClass}(id=_counter, arrival_time=env.now)\n`;
-        fnBody += `        entity.queue_join_time = env.now\n`;
-        fnBody += `        yield ${storeId}.put(entity)\n`;
+      } else if (oneOff) {
+        fnBody += `    yield env.timeout(${t0})  # fires once, at t=${t0}\n`;
+        fnBody += fireLines('    ');
       } else {
-        const iaExpr = distToExpr(iaDist, iaParams);
-        const iaNote = distUnsupportedNote(iaDist);
-        if (iaNote) warnings.push(`${b.name || 'arrival'}: ${iaNote.replace(/^#\s*/, '')}`);
-        fnBody += `    while True:\n`;
-        if (iaNote) fnBody += `        ${iaNote}\n`;
-        fnBody += `        yield env.timeout(${iaExpr})  # inter-arrival: ${iaLabel}\n`;
-        fnBody += `        _counter += 1\n`;
-        fnBody += `        if env.now >= WARMUP_PERIOD: stats.total += 1\n`;
-        if (balkProb != null && balkProb > 0) {
-          fnBody += `        if random.random() < ${balkProb}:  # balking probability\n`;
-          fnBody += `            continue\n`;
+        // Repeating event: the first firing is at the event's start time, and each
+        // firing then waits one sampled interval (the engine's own order).
+        let waitExpr;
+        if (isPiecewiseDist({ dist: iaDist })) {
+          const helperFn = `_piecewise_${fnName}`;
+          arrParts.unshift(buildPiecewiseFn(helperFn, iaParams?.periods || [], iaParams?.cycleLength));
+          waitExpr = `${helperFn}(env.now)`;
+        } else {
+          waitExpr = distToExpr(iaDist, iaParams);
+          const iaNote = distUnsupportedNote(iaDist);
+          if (iaNote) {
+            warnings.push(`${b.name || 'arrival'}: ${iaNote.replace(/^#\s*/, '')}`);
+            fnBody += `    ${iaNote}\n`;
+          }
         }
-        fnBody += `        entity = ${entityClass}(id=_counter, arrival_time=env.now)\n`;
-        fnBody += `        entity.queue_join_time = env.now\n`;
-        fnBody += `        yield ${storeId}.put(entity)\n`;
+        if (t0 > 0) fnBody += `    yield env.timeout(${t0})  # first firing at t=${t0}\n`;
+        fnBody += `    while True:\n`;
+        fnBody += fireLines('        ');
+        fnBody += `        yield env.timeout(${waitExpr})  # inter-arrival: ${iaLabel}\n`;
       }
 
       arrParts.push(fnBody);
@@ -774,6 +850,20 @@ class Stats:
 
       const completionBEvent = findCompletionBEvent(c, bEvents);
 
+      // The queue this activity reads from. Jobs taken off the Store but still
+      // waiting for a resource are counted in QWAIT, so "how many are queued" (for a
+      // full queue) stays true. A queue with a give-up time races each job's wait.
+      const srcQueue = queues.find((/** @type {any} */ q) => (q.name || '').trim().toLowerCase() === String(queueName).trim().toLowerCase());
+      const qKey = safeId(queueName);
+      const hasPatience = !!(srcQueue && srcQueue.renegeDist) && trackedQueues.has(qKey);
+      const tracksWait = trackedQueues.has(qKey);
+      const patienceExpr = hasPatience ? distToExpr(srcQueue.renegeDist, srcQueue.renegeDistParams || {}) : '';
+      if (hasPatience) reneHandled.add(String(srcQueue.name));
+      if (srcQueue && (srcQueue.capacity || srcQueue.renegeDist) && !tracksWait) {
+        warnings.push(`NOT SUPPORTED: queue "${queueName}" has a ${srcQueue.renegeDist ? 'give-up time' : 'limit'} and feeds a preemptive resource — the script does not apply it there.`);
+        if (srcQueue.renegeDist) reneHandled.add(String(srcQueue.name));
+      }
+      const waitDone = tracksWait ? `    QWAIT[${JSON.stringify(qKey)}] = QWAIT.get(${JSON.stringify(qKey)}, 0) - 1\n` : '';
       const monFn = safeId(c.name || 'service') + '_monitor';
       const svcFn = safeId(c.name || 'service') + '_serve';
 
@@ -808,13 +898,21 @@ class Stats:
         // is 2*D nurse-busy-seconds, not D — else utilization (resource_busy
         // / (warmup_t * capacity)) is under-reported for a quantity-seized type.
         const svcBusyLines = coseizeDefs.map((/** @type {any} */ d) =>
-          `        stats.resource_busy["${d.type}"] = stats.resource_busy.get("${d.type}", 0.0) + ${d.qty > 1 ? `${d.qty} * _svc_t` : '_svc_t'}`
+          `        stats.resource_busy["${d.type}"] = stats.resource_busy.get("${d.type}", 0.0) + ${d.qty > 1 ? `${d.qty} * ` : ''}_busy_after_warmup(env.now - _svc_t, env.now)`
         ).join('\n');
         const svcNoteLineCoseize = svcNote ? `        ${svcNote}\n` : '';
         seizeBlock =
 `${reqDecls}
-    yield simpy.AllOf(env, [${reqVars.join(', ')}])
-    entity.service_start_time = env.now
+${hasPatience ? `    _all = simpy.AllOf(env, [${reqVars.join(', ')}])
+    yield simpy.AnyOf(env, [_all, env.timeout(${patienceExpr})])  # give-up time of queue "${queueName}"
+    if not _all.triggered:
+        for _req in [${reqVars.join(', ')}]: _req.cancel()
+${waitDone.replace(/^    /gm, '        ')}        entity.sojourn_time = env.now - entity.arrival_time  # counts in time in system, as in Flow
+        entity.wait_time_acc += env.now - entity.queue_join_time
+        if env.now >= WARMUP_PERIOD: stats.reneged.append(entity)
+        return
+` : `    yield simpy.AllOf(env, [${reqVars.join(', ')}])
+`}${waitDone}    entity.service_start_time = env.now
     entity.wait_time_acc += entity.service_start_time - entity.queue_join_time
     try:
 ${svcNoteLineCoseize}        yield env.timeout(${svcExpr})  # service: ${svcLabel}${placeholder ? '  # NOT SUPPORTED: set service distribution' : ''}
@@ -832,7 +930,7 @@ ${svcBusyLines}
         const pre = preemptive.get(serverTypes[0]);
         const isPreempting = pre.preemptingCEvents.has(c.id ?? c.name);
         const rankNames = `(${pre.rankNames.map((/** @type {string} */ n) => JSON.stringify(n)).join(', ')},)`;
-        const busy = `stats.resource_busy["${serverTypes[0]}"] = stats.resource_busy.get("${serverTypes[0]}", 0.0) + _svc_t`;
+        const busy = `stats.resource_busy["${serverTypes[0]}"] = stats.resource_busy.get("${serverTypes[0]}", 0.0) + _busy_after_warmup(env.now - _svc_t, env.now)`;
         const onInterrupt = pre.policy === 'RESTART' ? `                pass  # RESTART: the full duration again`
           : pre.policy === 'RESAMPLE' ? `                _remaining = ${svcExpr}  # RESAMPLE: a new duration`
             : pre.policy === 'DROP' ? `                entity.queue_join_time = env.now\n                yield ${safeId(pre.dropQueue)}_store.put(entity)  # DROP:${pre.dropQueue}\n                return`
@@ -866,19 +964,27 @@ ${onInterrupt}`;
         const svcNoteLine = svcNote ? `        ${svcNote}\n` : '';
         seizeBlock =
 `    with ${resVars[0]}.request(priority=${priority}) as _req:
-        yield _req
-        entity.service_start_time = env.now
+${hasPatience ? `        _got = yield _req | env.timeout(${patienceExpr})  # give-up time of queue "${queueName}"
+        if _req not in _got:
+            # gave up waiting: leaving the with-block cancels the request
+${waitDone.replace(/^    /gm, '            ')}            entity.sojourn_time = env.now - entity.arrival_time  # counts in time in system, as in Flow
+            entity.wait_time_acc += env.now - entity.queue_join_time
+            if env.now >= WARMUP_PERIOD: stats.reneged.append(entity)
+            return
+` : `        yield _req
+`}${waitDone.replace(/^    /gm, '        ')}        entity.service_start_time = env.now
         entity.wait_time_acc += entity.service_start_time - entity.queue_join_time
 ${svcNoteLine}        yield env.timeout(${svcExpr})  # service: ${svcLabel}${placeholder ? '  # NOT SUPPORTED: set service distribution' : ''}
         _svc_t = env.now - entity.service_start_time
         entity.svc_time_acc += _svc_t
-        stats.resource_busy["${serverTypes[0]}"] = stats.resource_busy.get("${serverTypes[0]}", 0.0) + _svc_t`;
+        stats.resource_busy["${serverTypes[0]}"] = stats.resource_busy.get("${serverTypes[0]}", 0.0) + _busy_after_warmup(env.now - _svc_t, env.now)`;
       }
 
       const todoNote = todoSet.has('COSEIZE') ? '' :
         (isCoseize ? '\n    # COSEIZE: simultaneous multi-resource seize via simpy.AllOf' : '');
 
       const completionCode = routingCode(completionBEvent, queues, warnings);
+      for (const m of completionCode.matchAll(/yield (\w+_store)\.put/g)) routedStores.add(m[1]);
 
       // Routing code may reference stores local to run_replication() — pass them explicitly.
       const routingStoreVarNames = [...new Set(((seizeBlock + completionCode).match(/\b\w+_store\b/g) || []))]
@@ -941,6 +1047,7 @@ ${svcNoteLine}        yield env.timeout(${svcExpr})  # service: ${svcLabel}${pla
       const dlyFn = safeId(c.name || 'delay') + '_delay';
 
       const completionCode = routingCode(completionBEvent, queues, warnings);
+      for (const m of completionCode.matchAll(/yield (\w+_store)\.put/g)) routedStores.add(m[1]);
       const routingStoreVarNames = [...new Set((completionCode.match(/\b\w+_store\b/g) || []))]
         .filter(v => v !== storeId);
       cEventRoutingStores.set(c.name, routingStoreVarNames);
@@ -987,7 +1094,7 @@ ${svcNoteLine}        yield env.timeout(${svcExpr})  # service: ${svcLabel}${pla
     warnings.push('NOT SUPPORTED: DRAIN_PARTIAL (draw what is available and record the shortfall) is not auto-translated — use min(level, amount) with Container.get() and add the remainder to the shortfall container by hand.');
   }
   if (preemptive.size) {
-    warnings.push(`ASSIGN ... PREEMPT: ${[...preemptive.keys()].join(', ')} exported as simpy.PreemptiveResource — every request on it carries the job's rank as its priority (lower = more urgent), only the preempting activity requests with preempt=True, and an interrupted job retries per its policy. Waiting jobs on that resource are ordered by rank rather than by activity priority, and an interrupted job rejoins behind same-rank jobs already waiting (the engine resumes it ahead of later arrivals).`);
+    warnings.push(`NOT SUPPORTED: ASSIGN ... PREEMPT: ${[...preemptive.keys()].join(', ')} exported as simpy.PreemptiveResource — every request on it carries the job's rank as its priority (lower = more urgent), only the preempting activity requests with preempt=True, and an interrupted job retries per its policy. Waiting jobs on that resource are ordered by rank rather than by activity priority, and an interrupted job rejoins behind same-rank jobs already waiting (the engine resumes it ahead of later arrivals).`);
   }
   if (/\bASSIGN\s*\([^)]*,\s*SCAN\b/i.test(allEffectText)) {
     warnings.push('NOT SUPPORTED: ASSIGN ... SCAN (look past entities whose skill has no idle server) is not auto-translated — the generated code serves the queue in order.');
@@ -1049,6 +1156,7 @@ ${svcNoteLine}        yield env.timeout(${svcExpr})  # service: ${svcLabel}${pla
   runLines.push(`    random.seed(seed)`);
   runLines.push(`    env = simpy.Environment()`);
   runLines.push(`    stats = Stats()`);
+  runLines.push(`    QWAIT.clear()`);
   runLines.push(``);
 
   if (stateVars.length > 0) {
@@ -1066,12 +1174,10 @@ ${svcNoteLine}        yield env.timeout(${svcExpr})  # service: ${svcLabel}${pla
     runLines.push(`    # Queues (SimPy Stores)`);
     for (const q of queues) {
       const storeId = safeId(q.name) + '_store';
-      const cap = q.capacity ? parseInt(q.capacity, 10) : null;
-      if (cap && Number.isFinite(cap)) {
-        runLines.push(`    ${storeId} = simpy.Store(env, capacity=${cap})`);
-      } else {
-        runLines.push(`    ${storeId} = simpy.Store(env)`);
-      }
+      // A queue limit is applied when a job arrives (it is turned away if the queue
+      // is full), so the Store itself is unbounded: a bounded Store would make the
+      // arrival wait instead, which Flow does not do.
+      runLines.push(`    ${storeId} = simpy.Store(env)${q.capacity ? `  # limit ${q.capacity}: checked on arrival` : ''}`);
       if (q.discipline && q.discipline !== 'FIFO') {
         runLines.push(`    # Note: queue "${q.name}" uses ${q.discipline} discipline — SimPy Store is FIFO.`);
         runLines.push(`    #   For LIFO: append to end and pop from end (store.items.append/pop).`);
@@ -1203,7 +1309,8 @@ ${svcNoteLine}        yield env.timeout(${svcExpr})  # service: ${svcLabel}${pla
     return `"${s.name}": ${cap}`;
   }).join(', ');
 
-  runLines.push(`    _warmup_served = [e for e in stats.served if e.sojourn_time > 0]`);
+  // Flow's time in system averages everyone who left: served jobs and jobs that gave up.
+  runLines.push(`    _warmup_served = [e for e in stats.served + stats.reneged if e.sojourn_time > 0]`);
   runLines.push(`    _soj_vals  = [e.sojourn_time for e in _warmup_served]`);
   runLines.push(`    _wait_vals = [e.wait_time_acc for e in _warmup_served if e.wait_time_acc > 0]`);
   runLines.push(`    _svc_vals  = [e.svc_time_acc  for e in _warmup_served if e.svc_time_acc  > 0]`);
@@ -1220,6 +1327,7 @@ ${svcNoteLine}        yield env.timeout(${svcExpr})  # service: ${svcLabel}${pla
   runLines.push(`        "total":       stats.total,`);
   runLines.push(`        "served":      len(stats.served),`);
   runLines.push(`        "reneged":     len(stats.reneged),`);
+  runLines.push(`        "balked":      stats.balked,`);
   runLines.push(`        "avg_sojourn": round(statistics.mean(_soj_vals), 4) if _soj_vals else 0.0,`);
   runLines.push(`        "total_cost":  round(stats.total_cost, 4),`);
   runLines.push(`        "wait_mean":   round(statistics.mean(_wait_vals), 4) if _wait_vals else 0.0,`);
@@ -1230,6 +1338,27 @@ ${svcNoteLine}        yield env.timeout(${svcExpr})  # service: ${svcLabel}${pla
   runLines.push(`        "util":        _util,`);
   runLines.push(`    }`);
   parts.push(runLines.join('\n') + '\n');
+
+  // ── Things the script cannot reproduce: say so ─────────────────────────────
+  for (const q of queues) {
+    if (q.renegeDist && !reneHandled.has(String(q.name))) {
+      warnings.push(`NOT SUPPORTED: queue "${q.name}" has a give-up time, but nothing in the script serves it with a resource, so nobody gives up there.`);
+    }
+    if (q.capacity && trackedQueues.has(safeId(q.name)) && routedStores.has(safeId(q.name) + '_store')) {
+      warnings.push(`NOT SUPPORTED: queue "${q.name}" has a limit of ${q.capacity}; the script turns away new arrivals when it is full, but a job routed in from an earlier step is not checked.`);
+    }
+    if (q.capacity && !trackedQueues.has(safeId(q.name))) {
+      warnings.push(`NOT SUPPORTED: queue "${q.name}" has a limit of ${q.capacity}, which the script does not apply (nothing in the script serves it with a resource).`);
+    }
+  }
+  for (const s of servers) {
+    if (s.turnaroundDist) {
+      warnings.push(`NOT SUPPORTED: turnaround time after each job on "${s.name}" is not in the script — "${s.name}" is treated as free the moment a job ends, so waits will be understated.`);
+    }
+    if ((s.mtbfDist || s.failureDist) && (s.mtbfDistParams || s.failureDistParams)) {
+      warnings.push(`NOT SUPPORTED: breakdowns on "${s.name}" (time between failures and repair time) are not in the script — it treats "${s.name}" as always available, so delays will be understated.`);
+    }
+  }
 
   // ── Main block ─────────────────────────────────────────────────────────────
   parts.push(
@@ -1272,5 +1401,10 @@ if __name__ == "__main__":
         print(f"  reneged     mean={_summary['reneged_mean']:.1f}")
 `);
 
-  return parts.join('\n');
+  // Count a job into a tracked queue at every put (arrival or routed in).
+  const putRe = /^(\s*)yield (\w+_store)\.put\(entity\)/gm;
+  return parts.join('\n').replace(putRe, (m, ind, store) => {
+    const key = store.replace(/_store$/, '');
+    return trackedQueues.has(key) ? `${ind}QWAIT[${JSON.stringify(key)}] = QWAIT.get(${JSON.stringify(key)}, 0) + 1\n${m}` : m;
+  });
 }

@@ -1032,3 +1032,61 @@ describe('surgical rewrites — sibling macros survive canvas edits', () => {
     expect(reverted.routing).toBeUndefined();
   });
 });
+
+describe('simple settings edited from the Draw inspector', () => {
+  const queueNode = { type: VISUAL_NODE_TYPES.QUEUE, refId: 'queue-1' };
+  const activityNode = { type: VISUAL_NODE_TYPES.ACTIVITY, refId: 'activity-1' };
+
+  test('balking probability is set, kept by other edits, and cleared with null', () => {
+    const model = makeModel();
+    const set = updateVisualNode(model, queueNode, { balkProbability: 0.25 });
+    expect(set.queues.find(q => q.id === 'queue-1').balkProbability).toBe(0.25);
+    const renamed = updateVisualNode(set, queueNode, { description: 'x' });
+    expect(renamed.queues.find(q => q.id === 'queue-1').balkProbability).toBe(0.25);
+    const cleared = updateVisualNode(set, queueNode, { balkProbability: null });
+    expect('balkProbability' in cleared.queues.find(q => q.id === 'queue-1')).toBe(false);
+  });
+
+  test('balking patch leaves a balk condition alone', () => {
+    const model = makeModel();
+    model.queues[0] = { ...model.queues[0], balkCondition: { variable: 'queue(Queue 1).length', operator: '>', value: 5 } };
+    const next = updateVisualNode(model, queueNode, { description: 'y' });
+    expect(next.queues[0].balkCondition).toEqual(model.queues[0].balkCondition);
+  });
+
+  test('reneging patience is set, edited and cleared on the queue itself', () => {
+    const model = makeModel();
+    const on = updateVisualNode(model, queueNode, { renege: { dist: 'Exponential', distParams: { mean: '4' } } });
+    const q = on.queues.find(x => x.id === 'queue-1');
+    expect(q.renegeDist).toBe('Exponential');
+    expect(q.renegeDistParams).toEqual({ mean: '4' });
+    const off = updateVisualNode(on, queueNode, { renege: null });
+    const q2 = off.queues.find(x => x.id === 'queue-1');
+    expect('renegeDist' in q2).toBe(false);
+    expect('renegeDistParams' in q2).toBe(false);
+  });
+
+  test('pool size and breakdowns change the activity\'s server type only', () => {
+    const model = makeModel();
+    const assign = (model.cEvents || []).find(ce => ce.id === 'activity-1');
+    expect(assign).toBeTruthy();
+    const sized = updateVisualNode(model, activityNode, { serverSettings: { count: 3 } });
+    const server = sized.entityTypes.find(t => t.id === 'server-1');
+    expect(server.count).toBe(3);
+    expect(sized.entityTypes.find(t => t.id === 'customer-1')).toEqual(model.entityTypes[0]);
+
+    const failing = updateVisualNode(sized, activityNode, { serverSettings: { failure: {
+      failureScope: 'unit', mtbfDist: 'Exponential', mtbfDistParams: { mean: '120' }, mttrDist: 'Exponential', mttrDistParams: { mean: '20' } } } });
+    expect(failing.entityTypes.find(t => t.id === 'server-1').mtbfDist).toBe('Exponential');
+    const repaired = updateVisualNode(failing, activityNode, { serverSettings: { failure: { mttrDistParams: { mean: '45' } } } });
+    const s2 = repaired.entityTypes.find(t => t.id === 'server-1');
+    expect(s2.mttrDistParams).toEqual({ mean: '45' });
+    expect(s2.mtbfDistParams).toEqual({ mean: '120' });
+    const off = updateVisualNode(repaired, activityNode, { serverSettings: { failure: null } });
+    const s3 = off.entityTypes.find(t => t.id === 'server-1');
+    expect(s3.mtbfDist).toBeUndefined();
+    expect(s3.mttrDist).toBeUndefined();
+    expect(s3.failureScope).toBeUndefined();
+    expect(s3.count).toBe(3);
+  });
+});

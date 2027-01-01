@@ -57,7 +57,7 @@ const baseModel = {
   entityTypes: [{ id: "cust", name: "Customer", role: "customer", attrDefs: [] }],
   queues: [
     { id: "q-triage", name: "Triage Queue", customerType: "Customer", discipline: "FIFO" },
-    { id: "q-consult", name: "Consultant Queue", customerType: "Customer", discipline: "FIFO", balkProbability: 0.2 },
+    { id: "q-consult", name: "Consultant Queue", customerType: "Customer", discipline: "FIFO", balkCondition: { variable: "Entity.severity", operator: "<", value: 3 } },
   ],
   bEvents: [
     { id: "b-arrive", name: "Arrival", scheduledTime: "0", effect: "ARRIVE(Customer, Triage Queue)", schedules: [] },
@@ -107,8 +107,8 @@ describe("ModelDetail — Draw inspector 'Edit in the X tab' jump links", () => 
     const results = within(searchInput.parentElement).getByRole("listbox", { name: "Node search results" });
     await user.click(within(results).getByRole("option", { name: /^Consultant Queue/i }));
 
-    // Inspector now shows the selected queue's pointers (description/balking/
-    // reneging) as links — any of them should jump to the same queue.
+    // Inspector now shows the selected queue's pointers (a balk condition has
+    // several parts, so it stays Define-only) as links — any of them should jump to the same queue.
     const queueLinks = screen.getAllByRole("button", { name: /edit in the queues tab/i });
     await user.click(queueLinks[0]);
 

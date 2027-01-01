@@ -1175,7 +1175,7 @@ Everything runs on the user's computer; models are JSON files in `Documents/Flow
 
 **Rework and loop-back edges:** Edges that route an entity backward to an earlier stage (rework/retry loops) are drawn through a dedicated lane below the main canvas instead of crossing over unrelated nodes, keeping the primary flow readable.
 
-**Editing without leaving Draw:** The inspector is resizable (drag its left edge; the width is remembered) and supports inline description editing directly on Queue, Source, Sink, and Activity nodes. It also has an **Evidence** block (see Evidence and Assumptions). A time-varying (piecewise) distribution lists its periods collapsed to one-line summaries; click one, or **Expand all**, to edit. Where a field can only be edited in a Define tab, the inspector's "Edit in the X tab" pointer is a clickable jump link that opens the corresponding tab with the exact card already expanded.
+**Editing without leaving Draw:** The inspector is resizable (drag its left edge; the width is remembered) and supports inline description editing directly on Queue, Source, Sink, and Activity nodes. It also has an **Evidence** block (see Evidence and Assumptions). A time-varying (piecewise) distribution lists its periods collapsed to one-line summaries; click one, or **Expand all**, to edit. The inspector edits simple settings itself: a queue's balking percentage and reneging patience, and an activity's server count and breakdowns (shared by every service using that server type). Settings with several parts (routing, batching, matching, co-seizing, preemption, shift schedules, a balk condition) are edited in Define: the inspector's "Edit in the X tab" pointer is a clickable jump link that opens the corresponding tab with the exact card already expanded, and switching back to Draw reopens the selected card.
 
 **Advanced effects and the canvas:** Layout edits (dragging, aligning, panning) never change model logic — they only save positions. Structural canvas edits that would overwrite an advanced effect (COSEIZE, skill-gated ASSIGN, BATCH, MATCH, multi-macro effects, attribute-conditional `when` schedules) are refused with a message pointing at the Define editors — the Conditional Events/Bound Events editors remain the home of the advanced macro vocabulary. Simpler edits near advanced constructs are surgical: switching a sink between COMPLETE and RENEGE, changing a source's queue, or deleting a queue preserves any co-located macros (COST, SET, …) instead of rewriting the whole effect.
 
@@ -1445,31 +1445,20 @@ The CI section is omitted for single-replication runs — there is no between-re
 
 ### What it is
 
-Exports any model as a runnable Python SimPy script, or runs it directly in the browser via Pyodide WebAssembly. Provides an independent reference implementation useful for cross-validating JS engine results.
+Exports any model as a runnable Python SimPy script to run on your own computer (Flow does not run SimPy itself). Provides an independent reference implementation useful for cross-validating JS engine results.
 
 ### Category 1 vs Category 2
 
-| Category | Meaning | "Run in Browser" available? |
-|----------|---------|----------------------------|
-| Category 1 — Complete | All macros auto-translated; script runs without edits | Yes |
-| Category 2 — Partial | Contains macros with complex Python patterns; replaced with annotated `# TODO` stubs | No — complete TODO sections in an IDE first, then run locally |
+| Category | Meaning |
+|----------|---------|
+| Category 1 — Complete | All macros auto-translated; script runs without edits |
+| Category 2 — Partial | Contains macros with complex Python patterns; replaced with annotated `# TODO` stubs. Complete the TODO sections in an IDE first, then run locally |
 
 **Category 1 supported macros:** `ARRIVE`, `ASSIGN`, `COSEIZE`, `COMPLETE`, `RELEASE`, `FILL`, `DRAIN`, `SPLIT`, `SET`, `SET_ATTR`, `COST`, `UNBATCH`.
 
 **Preempt-and-assign:** `ASSIGN(Queue, ServerType, PREEMPT, …)` is translated to `simpy.PreemptiveResource` (Category 1); see the SimPy export guide for what differs.
 
 **Category 2 macros (stubs generated):** `RENEGE`, `BATCH`, `RENEGE_OLDEST`, `MATCH`, `FAIL`, `REPAIR`, `PREEMPT`, `FINISH`, `RELEASE_COSEIZED`, `JOIN`. Note: all of these are fully implemented in the JS Three-Phase engine — they appear as stubs only because their Python translation is non-trivial to auto-generate.
-
-### Run in Browser
-
-Category 1 models can run without leaving the browser. Click **Run in Browser** in the SimPy export dialog:
-
-- First run downloads Pyodide (~25 MB WASM bundle) and caches it. Subsequent runs start immediately.
-- A progress bar shows each replication as it completes.
-- Results load into the Results workspace with a `[SimPy]` source label — same place as JS engine results.
-- Metrics available: served/reneged counts, avg sojourn, avg wait, wait P50/P90/P99, mean service time, per-resource utilisation.
-
-The **Run in Browser** button is disabled for Category 2 models. A tooltip explains that manual edits are required first.
 
 ### Output modes (RUN_MODE)
 
