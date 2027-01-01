@@ -254,7 +254,7 @@ The **Templates** tab has its own search box, domain filter chips and a **Patter
    | **Describe** | Opens the AI Generator. Describe your system in plain English and let the AI create a first draft. |
    | **Define** | Opens the structured editors. A second bar appears below with the sub-sections listed next. |
    | **Model Health** | Appears when there are validation issues. Shows errors (red, must fix) and warnings (amber, proceed with caution). |
-   | **View definition** | Opens a printable, plain-language document describing the whole model. |
+   | **View definition** | Opens a printable, plain-language document describing the whole model: run settings, customer and resource types, how each resource is staffed over time (fixed, shifts or a weekly pattern), breakdowns and turnaround, queues with their waiting rules, arrivals, activities, goals and sections. |
 
    When **Define** is active, select each sub-section in the bar below it:
 

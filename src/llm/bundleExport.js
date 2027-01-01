@@ -1,4 +1,5 @@
 import { buildKpis, goalsToPrompt, buildGoalGaps } from './prompts.js';
+import { fmtServerCapacity, fmtBreakdown, fmtDistTime, fmtQueueRules, fmtTiming } from '../reports/modelText.js';
 import schemaDoc from '../../docs/model-schema-for-llm.md?raw';
 
 // Builds a downloadable AI prompt pack: usage instructions + starter prompt + the full authoritative schema.
@@ -82,18 +83,21 @@ export function buildLLMBundle(model = {}, results = {}, config = {}) {
   if (entityTypes.length) {
     lines.push('### Entity Types');
     lines.push('');
-    lines.push('| Name | Role | Count | Attributes | Failures |');
-    lines.push('|------|------|-------|-----------|----------|');
+    lines.push('| Name | Role | Count | Capacity over time | Attributes | Breakdowns and turnaround |');
+    lines.push('|------|------|-------|--------------------|-----------|---------------------------|');
     for (const et of entityTypes) {
       const attrs = (et.attrDefs || [])
         .map(a => `${a.name} (${a.valueType}${a.defaultValue != null && a.defaultValue !== '' ? `=${a.defaultValue}` : ''})`)
         .join(', ') || '—';
       const count = et.role === 'server' ? (et.count ?? 1) : '—';
-      const failure = et.mtbfDist
-        ? `MTBF=${et.mtbfDist}(${Object.values(et.mtbfDistParams||{}).join(',')}) MTTR=${et.mttrDist}(${Object.values(et.mttrDistParams||{}).join(',')}) scope=${et.failureScope||'unit'}`
-        : '—';
-      const turnaround = et.turnaroundDist ? ` turnaround=${et.turnaroundDist}(${Object.values(et.turnaroundDistParams||{}).join(',')})` : '';
-      lines.push(`| ${et.name || '?'} | ${et.role || 'customer'} | ${count} | ${attrs} | ${failure}${turnaround} |`);
+      const unit = model.timeUnit || 'mins';
+      const b = fmtBreakdown(et, unit);
+      const cell = [
+        b ? `time between breakdowns ${b.every}; repair ${b.fix || '—'}; ${b.scope}` : '',
+        et.turnaroundDist ? `unavailable after each use: ${fmtDistTime(et.turnaroundDist, et.turnaroundDistParams, unit)}` : '',
+      ].filter(Boolean).join('; ') || '—';
+      const capacity = et.role === 'server' ? fmtServerCapacity(et) : '—';
+      lines.push(`| ${et.name || '?'} | ${et.role || 'customer'} | ${count} | ${capacity} | ${attrs} | ${cell} |`);
     }
     lines.push('');
   }
@@ -102,10 +106,11 @@ export function buildLLMBundle(model = {}, results = {}, config = {}) {
   if (queues.length) {
     lines.push('### Queues');
     lines.push('');
-    lines.push('| Name | Customer type | Discipline | Capacity |');
-    lines.push('|------|--------------|------------|---------|');
+    lines.push('| Name | Customer type | Discipline | Capacity | Waiting rules |');
+    lines.push('|------|--------------|------------|---------|---------------|');
     for (const q of queues) {
-      lines.push(`| ${q.name || '?'} | ${q.customerType || '—'} | ${q.discipline || 'FIFO'} | ${q.capacity ?? 'unlimited'} |`);
+      const rules = fmtQueueRules(q, model.timeUnit || 'mins').join('; ') || '—';
+      lines.push(`| ${q.name || '?'} | ${q.customerType || '—'} | ${q.discipline || 'FIFO'} | ${q.capacity ?? 'unlimited'} | ${rules} |`);
     }
     lines.push('');
   }
@@ -114,14 +119,11 @@ export function buildLLMBundle(model = {}, results = {}, config = {}) {
   if (bEvents.length) {
     lines.push('### B-Events (Time-triggered)');
     lines.push('');
-    lines.push('| Name | Effect | Distribution |');
-    lines.push('|------|--------|-------------|');
+    lines.push('| Name | Effect | Timing |');
+    lines.push('|------|--------|--------|');
     for (const ev of bEvents) {
       const effect = Array.isArray(ev.effect) ? ev.effect.join('; ') : String(ev.effect || '—');
-      const sched = (ev.schedules || [])
-        .filter(s => !s.rows && !s.times && s.dist)
-        .map(s => `${s.dist}(${JSON.stringify(s.distParams || {})})`)
-        .join('; ') || '—';
+      const sched = fmtTiming(ev.schedules, model.timeUnit || 'mins') || '—';
       lines.push(`| ${ev.name || '?'} | ${effect} | ${sched} |`);
     }
     lines.push('');
@@ -164,11 +166,11 @@ export function buildLLMBundle(model = {}, results = {}, config = {}) {
     lines.push('');
     lines.push('Sections group queues into logical stages.');
     lines.push('');
-    lines.push('| Section | Member queues |');
-    lines.push('|---------|---------------|');
+    lines.push('| Section | What it covers | Member queues |');
+    lines.push('|---------|----------------|---------------|');
     for (const s of sectionsDef) {
       const names = (ids) => (ids || []).map(id => queueNameById[id] || id).filter(Boolean).join(', ') || '—';
-      lines.push(`| ${s.name || s.id} | ${names(s.memberIds)} |`);
+      lines.push(`| ${s.name || s.id} | ${s.description || '—'} | ${names(s.memberIds)} |`);
     }
     lines.push('');
   }
