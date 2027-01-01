@@ -334,8 +334,18 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
     color: C.muted, cursor: "pointer", fontFamily: FONT,
     fontSize: 13, lineHeight: 1, padding: "2px 5px",
   };
-  const [selectedNodeId, setSelectedNodeId] = useState(null);
-  const [selectedNodeIds, setSelectedNodeIds] = useState([]);
+  // "Edit in the X tab" jumps remember the selected card so coming back to Draw
+  // reopens it. Read once on mount and cleared, so an ordinary visit starts clean.
+  const returnSelKey = `des.returnSel.${model?.id}`;
+  const [returnSel] = useState(() => {
+    try {
+      const id = sessionStorage.getItem(returnSelKey);
+      if (id) sessionStorage.removeItem(returnSelKey);
+      return id || null;
+    } catch { return null; }
+  });
+  const [selectedNodeId, setSelectedNodeId] = useState(returnSel);
+  const [selectedNodeIds, setSelectedNodeIds] = useState(returnSel ? [returnSel] : []);
   const [selectedEdgeId, setSelectedEdgeId] = useState(null);
   const [routeDialogEdgeId, setRouteDialogEdgeId] = useState(null);
   const [message, setMessage] = useState(null);
@@ -397,6 +407,14 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
   const focusSectionRef = useRef(null);
   const [nodeSearchQuery, setNodeSearchQuery] = useState("");
   const graph = useMemo(() => deriveGraphFromModel(model || {}), [model]);
+  useEffect(() => {
+    // The remembered card may have been deleted or renamed while away.
+    if (returnSel && !(graph.nodes || []).some(node => node.id === returnSel)) {
+      setSelectedNodeId(null);
+      setSelectedNodeIds([]);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const searchMatches = useMemo(() => searchGraphNodes(graph.nodes, nodeSearchQuery), [graph.nodes, nodeSearchQuery]);
   const matchedNodeIds = useMemo(() => new Set(searchMatches.map(n => n.id)), [searchMatches]);
   const storedViewport = useMemo(() => {
@@ -1552,7 +1570,10 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
             onPatchNode={patchNode}
             onDeleteNode={canEdit ? deleteNode : null}
             onClose={() => setInspectorCollapsed(true)}
-            onGoToDefine={onGoToDefine}
+            onGoToDefine={onGoToDefine ? (tabId, entityId) => {
+              try { if (inspectorNodeId) sessionStorage.setItem(returnSelKey, inspectorNodeId); } catch { /* storage unavailable — the jump still works */ }
+              onGoToDefine(tabId, entityId);
+            } : undefined}
           />
         </DockedSidePanel>
 

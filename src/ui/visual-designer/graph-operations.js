@@ -1573,6 +1573,21 @@ export function updateVisualNode(model, node, patch = {}) {
       ...(patch.capacity         !== undefined ? { capacity: patch.capacity }                 : {}),
       ...(patch.overflowDestination !== undefined ? { overflowDestination: patch.overflowDestination } : {}),
     }));
+    // Simple settings the inspector edits itself (same fields as the Queues
+    // tab): balking probability (null clears it) and reneging patience
+    // (null clears it). A balk condition is left alone.
+    if (patch.balkProbability !== undefined || patch.renege !== undefined) {
+      next.queues = updateByRef(next.queues, node.refId, queue => {
+        const { balkProbability: _b, renegeDist: _rd, renegeDistParams: _rp, ...rest } = queue;
+        const out = { ...rest };
+        const balk = patch.balkProbability !== undefined ? patch.balkProbability : queue.balkProbability;
+        if (balk != null && balk !== "") out.balkProbability = balk;
+        const renege = patch.renege !== undefined ? patch.renege
+          : (queue.renegeDist ? { dist: queue.renegeDist, distParams: queue.renegeDistParams } : null);
+        if (renege) { out.renegeDist = renege.dist; out.renegeDistParams = renege.distParams || {}; }
+        return out;
+      });
+    }
     if (nextName !== undefined && oldName && nextName && oldName !== nextName) {
       next = renameQueue(next, oldName, nextName);
     }
@@ -1620,6 +1635,27 @@ export function updateVisualNode(model, node, patch = {}) {
     // same idea as the sectionId cascade below reaching past this node's own fields.
     if (patch.cEvents) {
       next.cEvents = patch.cEvents;
+    }
+    // Simple server-type settings (pool size, breakdowns) for the server this
+    // activity uses. These live on the entity type, so they are shared by
+    // every activity that uses it — the inspector says so.
+    if (patch.serverSettings) {
+      const assignCall = macroCalls((model.cEvents || []).find(ce => ce.id === node.refId)?.effect || "").find(call => call.macro === "ASSIGN");
+      const serverName = assignCall?.args[1] || "";
+      if (serverName) {
+        next.entityTypes = (model.entityTypes || []).map(type => {
+          if (type.role !== "server" || type.name !== serverName) return type;
+          let out = { ...type };
+          if (patch.serverSettings.count !== undefined) out.count = patch.serverSettings.count;
+          if (patch.serverSettings.failure === null) {
+            const { failureScope: _s, mtbfDist: _a, mtbfDistParams: _b, mttrDist: _c, mttrDistParams: _d, ...rest } = out;
+            out = rest;
+          } else if (patch.serverSettings.failure) {
+            out = { ...out, ...patch.serverSettings.failure };
+          }
+          return out;
+        });
+      }
     }
   }
   if (node.type === VISUAL_NODE_TYPES.SINK) {
