@@ -1561,7 +1561,7 @@ export function VisualDesignerPanel({ model, canEdit = false, onModelChange, onM
         </DockedSidePanel>
 
         {/* ── Inspector (width-animated, auto-hides when no node selected) ── */}
-        <DockedSidePanel open={inspectorOpen} size={inspectorSize} resizeLabel="Resize inspector" bottomSheet={isMobile} sheetLabel="Inspector">
+        <DockedSidePanel open={inspectorOpen} size={inspectorSize} resizeLabel="Resize inspector" bottomSheet={isMobile} sheetLabel="Inspector" scrollInside>
           <VisualNodeInspector
             model={model}
             graph={graph}
