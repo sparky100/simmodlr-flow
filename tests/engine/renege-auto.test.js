@@ -186,3 +186,28 @@ describe('renegeDist — auto-renege fires for SPLIT clones', () => {
     }
   });
 });
+
+describe('renegeDist — give-ups are counted per queue', () => {
+  const model = {
+    entityTypes: [
+      { id: 'et1', name: 'Customer', role: 'customer', attrDefs: [] },
+    ],
+    queues: [
+      { id: 'q1', name: 'Impatient', customerType: 'Customer', discipline: 'FIFO',
+        renegeDist: 'Fixed', renegeDistParams: { value: '5' } },
+      { id: 'q2', name: 'Patient', customerType: 'Customer', discipline: 'FIFO' },
+    ],
+    bEvents: [
+      { id: 'b1', name: 'Arrival', scheduledTime: '0', effect: 'ARRIVE(Customer, Impatient)', schedules: [] },
+    ],
+    cEvents: [],
+    stateVariables: [],
+  };
+
+  test('the queue the entity left records the give-up and the other queue does not', () => {
+    const r = buildEngine(model, 1, 0, 20).runAll();
+    expect(r.summary.reneged).toBe(1);
+    expect(r.perQueue.Impatient.renegeCount).toBe(1);
+    expect(r.perQueue.Patient?.renegeCount ?? 0).toBe(0);
+  });
+});

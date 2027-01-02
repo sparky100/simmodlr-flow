@@ -701,7 +701,7 @@ export function buildEngine(model, seed, warmupPeriod = 0, maxSimTime = null, te
   const _perQueue = {};
   const incQueueMetric = (/** @type {string} */ qName, /** @type {string} */ field) => {
     if (!_perQueue[qName]) _perQueue[qName] = { blockingCount: 0, balkCount: 0 };
-    _perQueue[qName][field]++;
+    _perQueue[qName][field] = (_perQueue[qName][field] || 0) + 1;
   };
 
   // ── Quantity (B1): entity types may name one numeric attribute as their

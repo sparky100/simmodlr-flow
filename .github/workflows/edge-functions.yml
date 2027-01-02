@@ -36,5 +36,8 @@ jobs:
         # auto node_modules resolution because there is no deno.json here.
         run: deno test --allow-env --allow-net=0.0.0.0:8000 --node-modules-dir=auto --no-lock llm-proxy/index.test.ts
 
+      - name: Run llm-proxy limits tests
+        run: deno test --allow-env --no-lock llm-proxy/limits.test.ts
+
       - name: Run results-api tests
         run: deno test --allow-env --no-lock results-api/index.test.ts
