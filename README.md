@@ -110,7 +110,7 @@ Pull requests are welcome. Read [`AGENTS.md`](AGENTS.md) first. It is the archit
 
 ## Licence
 
-The source is published so you can read how Flow works and contribute to it. No licence for reuse or redistribution has been granted yet, so all rights are reserved.
+Flow's source code is released under the [MIT licence](LICENSE). Third-party packages keep their own licences. The licence a person chooses when they publish a model in Flow applies to that model, not to Flow's code.
 
 ## Macro Vocabulary
 
