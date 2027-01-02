@@ -1,5 +1,5 @@
 import { scopedGoalKey, CONTAINER_METRIC_KEY } from "../engine/statistics.js";
-import { modelFacts, fmtServerCapacity } from '../reports/modelText.js';
+import { modelFacts, fmtServerCapacity, fmtQueueRules, fmtTiming } from '../reports/modelText.js';
 import { summarizeContainerSeries } from "../engine/containerSeriesStats.js";
 import { MAX_STUDY_REPLICATIONS } from "../engine/sweep-params.js";
 import { SUMMARY_METRIC_FIELDS } from "../contracts/study";
@@ -47,6 +47,17 @@ function getSummary(results = {}) {
   return results.summary || results.results?.summary || {};
 }
 
+// A queue's own give-up count. The run only lists a queue under perQueue once something
+// was counted there, so a queue missing from a run that did count give-ups had none.
+// Runs saved before give-ups were counted per queue have no count anywhere: the
+// model-wide figure belongs to the queue only when there is just one queue.
+function queueGiveUps(pq, queueCount, summary, perQueue) {
+  if (pq.renegeCount != null) return pq.renegeCount;
+  if (!summary.reneged) return 0;
+  if (Object.values(perQueue).some(q => q?.renegeCount != null)) return 0;
+  return queueCount === 1 ? summary.reneged : null;
+}
+
 function extractQueues(model = {}, results = {}) {
   const summary = getSummary(results);
   const queues = Array.isArray(model.queues) ? model.queues : [];
@@ -83,10 +94,19 @@ function extractQueues(model = {}, results = {}) {
         p95: finiteOrNull(wd.p95),
         p99: finiteOrNull(wd.p99),
         nServed: finiteOrNull(wd.n),
-        renegeRate: summary.total ? finiteOrNull((summary.reneged || 0) / summary.total) : null,
+        // Give-ups are counted per queue (perQueue[].renegeCount). Older saved runs have
+        // no per-queue count: with one queue the model-wide figure is that queue's, with
+        // several the split is unknown, so say so rather than repeat the model-wide rate.
+        renegeCount: finiteOrNull(queueGiveUps(pq, queues.length, summary, perQueue)),
+        renegeRate: (() => {
+          const n = queueGiveUps(pq, queues.length, summary, perQueue);
+          return summary.total && n != null ? finiteOrNull(n / summary.total) : null;
+        })(),
         blockingCount: finiteOrNull(pq.blockingCount),
         balkCount: finiteOrNull(pq.balkCount),
       };
+      const waitingRules = fmtQueueRules(queue, model.timeUnit || "mins");
+      if (waitingRules.length) entry.waitingRules = waitingRules;
       // F11.2 — balking/reneging are queue-scoped fields, surfaced here for the LLM digest.
       if (queue.balkCondition) entry.balkMode = "condition";
       else if (queue.balkProbability != null) entry.balkMode = `probability:${queue.balkProbability}`;
@@ -107,6 +127,29 @@ function extractResources(model = {}, summary = {}) {
       idleCount: finiteOrNull(pr?.idleCount),
       totalServers: finiteOrNull(pr?.total),
     };
+    // Breakdowns, turnaround and idle-while-work-waited, as the run measured them.
+    if (pr?.availability != null && server.mtbfDist) {
+      result.availabilityPct = Math.round(pr.availability * 1000) / 10;
+      result.totalDowntime = finiteOrNull(pr.totalDowntime);
+      result.failureCount = finiteOrNull(pr.failureCount);
+      result.meanDowntimePerFailure = finiteOrNull(pr.meanDowntimePerFailure);
+    }
+    if (pr?.turnaroundTime != null) {
+      result.turnaroundTime = finiteOrNull(pr.turnaroundTime);
+      result.turnaroundPct = pr.turnaroundFraction != null ? Math.round(pr.turnaroundFraction * 1000) / 10 : null;
+      result.turnaroundCount = finiteOrNull(pr.turnaroundCount);
+      result.busyUtilisationPct = pr.busyUtilisation != null ? Math.round(pr.busyUtilisation * 100) : null;
+    }
+    if (pr?.starvationPct != null) {
+      // Idle time while something this resource could serve was waiting.
+      result.idleWhileWorkWaitingPct = Math.round(pr.starvationPct * 1000) / 10;
+      result.longestIdleWhileWorkWaiting = finiteOrNull(pr.maxStarvationDuration);
+    }
+    if (Array.isArray(pr?.perShiftUtil) && pr.perShiftUtil.length > 0) {
+      result.perShiftUtilisation = pr.perShiftUtil.slice(0, 12).map(p => ({
+        period: p.label, utilisationPct: finiteOrNull(p.utilisation) != null ? Math.round(p.utilisation * 100) : null,
+      }));
+    }
     if (pr?.skillUtil && Object.keys(pr.skillUtil).length > 0) {
       result.skillUtil = Object.fromEntries(
         Object.entries(pr.skillUtil).map(([skill, util]) => [skill, Number.isFinite(util) ? Math.round(util * 100) : null])
@@ -368,6 +411,8 @@ function extractBEvents(model = {}, results = {}) {
     }
     if (Array.isArray(ev.schedules) && ev.schedules.length > 0) {
       entry.arrivalStreams = ev.schedules.length;
+      const timing = fmtTiming(ev.schedules, model.timeUnit || "mins");
+      if (timing) entry.timing = timing;
       if (ev.schedules.some(s => s.isRenege)) entry.hasReneging = true;
       // ADR-016: timetable rows live in model_schedules, not inline.
       // externalSchedule: true → the bEvent uses a named schedule (scheduleRef UUID).
@@ -446,6 +491,7 @@ function buildSectionsDigest(model = {}) {
   }
   return sections.map(s => ({
     name: s.name || s.id,
+    ...(s.description ? { description: s.description } : {}),
     memberQueues: (s.memberIds || []).map(id => queueNameById[id] || id).filter(Boolean),
   }));
 }
@@ -1062,7 +1108,7 @@ export function buildSuggestionPrompt(model = {}, experimentConfig = {}, results
     "When a bEvent shows inlineRows:true, the rows are legacy inline data — advise moving to the Schedules tab.",
     "You MUST follow the 6-step chain-of-thought framework: binding constraint → cause → specific change → predicted effect → goal impact → ranking.",
     "Never give vague advice like 'consider increasing capacity' — always name the exact parameter and specific value.",
-    "When the model has a failure/repair model on a resource, factor availability into capacity calculations. If failureScope is 'unit', only one server is affected per failure event; if 'pool', all servers of that type fail together.",
+    "When the model has a failure/repair model on a resource, factor availability into capacity calculations. If failureScope is 'unit', only one server is affected per failure event; if 'pool', all servers of that type fail together. kpis.resources also reports availabilityPct, totalDowntime, failureCount and meanDowntimePerFailure for resources that break down, turnaroundTime/turnaroundPct where a resource is unavailable after each use, and idleWhileWorkWaitingPct (idle while work it could serve was waiting); cite these figures when explaining queues or resource limits, and never compute them yourself. Per-queue give-ups are kpis.queues[].renegeCount; kpis.queues[].waitingRules lists when people decline to join or give up.",
     "When a cEvent's effect contains PREEMPT or ASSIGN(..., PREEMPT, ...), remember the interrupted entity's remaining service time is preserved automatically (not resampled, unless the ASSIGN names RESTART, RESAMPLE or DROP:Queue), its original completion never fires, and its wait/service figures already count service before the interruption as service — do not suggest a 'fix lost service time' change, and when estimating the impact of adding/removing preemption capacity, account for the preempted entity re-entering its queue ahead of fresh arrivals under FIFO/PRIORITY discipline. If a model builds preemptive priority from a PREEMPT cEvent plus a counter state variable, suggest replacing it with ASSIGN(UrgentQueue, ServerType, PREEMPT, PRIORITY(attr)), which only interrupts lower-ranked work and hands the server straight over.",
     "When a loop guard is present, consider whether the loop count limit is causing premature exits.",
     "When state variables are present, they may represent conditions that affect routing or service rates.",
@@ -1081,12 +1127,14 @@ export function buildSuggestionPrompt(model = {}, experimentConfig = {}, results
       if (e.mtbfDist) entry.failureModel = { mtbfDist: e.mtbfDist, mtbfParams: e.mtbfDistParams, mttrDist: e.mttrDist, mttrParams: e.mttrDistParams, failureScope: e.failureScope || "unit" };
       if (e.turnaroundDist) entry.turnaround = { dist: e.turnaroundDist, params: e.turnaroundDistParams };
       if (Array.isArray(e.shiftSchedule) && e.shiftSchedule.length > 0) entry.shiftSchedule = `${e.shiftSchedule.length} period(s)`;
+      if (e.schedulePattern || (Array.isArray(e.shiftSchedule) && e.shiftSchedule.length > 0)) entry.capacityOverTime = fmtServerCapacity(e);
     }
     return entry;
   });
   const queues = (model.queues || []).map(q => ({
     name: q.name, discipline: q.discipline, capacity: q.capacity ?? null, customerType: q.customerType,
     ...(q.overflowDestination ? { overflowDestination: q.overflowDestination } : {}),
+    ...(fmtQueueRules(q, model.timeUnit || "mins").length ? { waitingRules: fmtQueueRules(q, model.timeUnit || "mins") } : {}),
   }));
 
   const kpis = buildKpis(model, results);
@@ -1214,6 +1262,7 @@ export function buildExplainResultsPrompt(model = {}, experimentConfig = {}, res
   }));
   const queues = (model.queues || []).map(q => ({
     name: q.name, discipline: q.discipline, capacity: q.capacity ?? null,
+    ...(fmtQueueRules(q, model.timeUnit || "mins").length ? { waitingRules: fmtQueueRules(q, model.timeUnit || "mins") } : {}),
   }));
   const bEvents = extractBEvents(model, results);
   const cEvents = extractCEvents(model, results);
@@ -1253,6 +1302,7 @@ export function buildExplainResultsPrompt(model = {}, experimentConfig = {}, res
       ...(stateVariables.length ? { stateVariables } : {}),
       ...(bEvents ? { bEvents } : {}),
       ...(cEvents ? { cEvents } : {}),
+      ...(() => { const sd = buildSectionsDigest(model); return sd.length ? { sections: sd } : {}; })(),
     },
     experiment: extractExperiment(experimentConfig),
     aggregateStats: results.aggregateStats || {},
@@ -1315,7 +1365,7 @@ export function buildExplainResultsPrompt(model = {}, experimentConfig = {}, res
     "MANUAL type — use for everything else: discipline changes, routing, distribution type changes, structural additions, multi-stream events, shift period timing or pattern changes.",
     "When in doubt, use 'manual'. A grayed-out button is far better than a comparison that makes no actual change.",
     "Never give vague advice — always name the exact parameter and specific value.",
-    "When the model has a failure/repair model, factor availability into capacity calculations.",
+    "When the model has a failure/repair model, factor availability into capacity calculations. kpis.resources also reports availabilityPct, totalDowntime, failureCount and meanDowntimePerFailure for resources that break down, turnaroundTime/turnaroundPct where a resource is unavailable after each use, and idleWhileWorkWaitingPct (idle while work it could serve was waiting); cite these figures when explaining queues or resource limits, and never compute them yourself. Per-queue give-ups are kpis.queues[].renegeCount; kpis.queues[].waitingRules lists when people decline to join or give up.",
     "When state variables are present, they may represent conditions that affect routing or service rates.",
     goalInstruction,
     highLoadWarning,
@@ -1556,6 +1606,7 @@ export function buildResultsQueryPrompt(question, model = {}, results = {}, conv
     discipline: q.discipline,
     capacity: q.capacity,
     customerType: q.customerType,
+    ...(fmtQueueRules(q, model.timeUnit || "mins").length ? { waitingRules: fmtQueueRules(q, model.timeUnit || "mins") } : {}),
   }));
   const perQueue = results.perQueue || {};
   const dataPayload = {
@@ -1979,6 +2030,7 @@ export function buildModelQueryPrompt(question, model = {}, history = [], contex
       discipline: q.discipline || 'FIFO',
       capacity: q.capacity ?? null,
       customerType: q.customerType || null,
+      ...(fmtQueueRules(q, model.timeUnit || 'mins').length ? { waitingRules: fmtQueueRules(q, model.timeUnit || 'mins') } : {}),
     }));
 
     const bEvents = (model.bEvents || []).slice(0, 12).map(ev => {
@@ -2202,6 +2254,9 @@ export function buildApplyOpportunityPrompt(opportunityText, model = {}, results
     const entry = { name: e.name, role: e.role, count: e.count };
     if (e.role === "server" && Array.isArray(e.shiftSchedule) && e.shiftSchedule.length > 0) {
       entry.shiftSchedule = `${e.shiftSchedule.length} period(s)`;
+    }
+    if (e.role === "server" && (e.schedulePattern || (Array.isArray(e.shiftSchedule) && e.shiftSchedule.length > 0))) {
+      entry.capacityOverTime = fmtServerCapacity(e);
     }
     return entry;
   });
