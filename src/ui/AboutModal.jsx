@@ -7,6 +7,8 @@ const APP_VERSION = import.meta.env.VITE_APP_VERSION;
 const BUILD_SHA = import.meta.env.VITE_BUILD_SHA;
 const BUILD_TIME = import.meta.env.VITE_BUILD_TIME;
 
+const SOURCE_URL = "https://github.com/sparky100/simmodlr-flow";
+
 const headingId = "about-modal-heading";
 
 /**
@@ -118,6 +120,19 @@ export function AboutModal({ isOpen, onClose }) {
           <div style={{ display: "flex", flexDirection: "column", gap: SPACE.sm }}>
             <Row label="Version"   value={`v${APP_VERSION || "—"}`} />
             <Row label="Build"     value={BUILD_SHA ? `${BUILD_SHA} · ${formatBuildTime(BUILD_TIME)}` : "—"} />
+            <Row
+              label="Source code"
+              value={
+                <a
+                  href={SOURCE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: C.accent, fontWeight: 600, textDecoration: "none" }}
+                >
+                  View Flow on GitHub ↗
+                </a>
+              }
+            />
             <Row label="Copyright" value="© 2026 Flow. All rights reserved." />
             <Row
               label="Contact"
