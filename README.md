@@ -43,7 +43,7 @@ Nothing to install. Sign in, pick one of the **29 ready-made example models** (h
 
 - **Help** inside the app answers questions about Flow, and it is always free.
 - **Describe** builds a model from plain English, and the **Simulation Assistant** helps you explore results. Use your own Anthropic key from Settings, or the free trial if your administrator has turned one on.
-- **Your own AI app.** A local MCP server lets Claude Desktop, Claude Code, Cursor and similar apps read, validate, run, trace and edit Flow models on your computer. Your models stay on your machine. See [`mcp/README.md`](mcp/README.md).
+- **Your own AI app.** A local MCP server lets Claude Desktop, Claude Code, Cursor and similar apps read, validate, run, trace and edit Flow models on your computer. The model files stay on your computer, and Flow never uploads them. Your AI app does read whatever it works on, and that goes to its AI provider. See [`mcp/README.md`](mcp/README.md).
 
 ## Can you trust it?
 
