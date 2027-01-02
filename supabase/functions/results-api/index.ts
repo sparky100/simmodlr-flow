@@ -81,6 +81,11 @@ Deno.serve(async (req: Request) => {
 
   const serviceClient = createClient(supabaseUrl, serviceKey);
 
+  // The service key bypasses row-level security, so suspended accounts are
+  // refused here as well. A failed lookup is not treated as suspended.
+  const { data: profile } = await serviceClient.from("profiles").select("suspended").eq("id", user.id).maybeSingle();
+  if (profile?.suspended === true) return json(403, { error: "This account is suspended." });
+
   // ── GET /runs/:runId ───────────────────────────────────────────────────────
   if (resource === "runs" && resourceId) {
     const { data: run, error } = await serviceClient
