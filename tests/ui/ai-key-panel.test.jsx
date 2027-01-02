@@ -17,7 +17,7 @@ describe('AiKeyPanel', () => {
     save.mockResolvedValue({ ok: true });
     render(<AiKeyPanel />);
     expect(await screen.findByText(/Help is always free/)).toBeTruthy();
-    const save_ = screen.getByRole('button', { name: 'Save key' });
+    const save_ = await screen.findByRole('button', { name: 'Save key' });
     expect(save_.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Anthropic key'), { target: { value: 'sk-ant-abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save key' }));

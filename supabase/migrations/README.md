@@ -97,3 +97,8 @@ from the baseline.
   collaborators changing a model's `owner_id`, `visibility` or `access`
   (the trigger restores the old values). It sorts after
   `20261226090000_weekly_patterns.sql` (PR #661); the two are independent.
+- `20270102120000_suspended_users_locked_out.sql` adds a restrictive
+  "Suspended users locked out" policy to Flow's data tables, so a suspended
+  account is blocked at the database and not only on the app screen. Normal
+  users are unaffected. `profiles` and `feedback` are excluded. It reuses
+  `public.is_user_suspended`, which already exists.

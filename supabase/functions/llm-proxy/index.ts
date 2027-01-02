@@ -1,4 +1,5 @@
 import { HELP_PROMPT_HASHES } from "./helpPromptHashes.ts";
+import { isSuspendedUser, suspendedResponse } from "./suspended.ts";
 import { checkKeyShape, validateAnthropicKey, saveUserKey, removeUserKey, getUserKey, KEY_PROVIDER, ownKeyConfig } from "./userKeys.ts";
 import { checkAccess, type Decision } from "./aiPolicy.ts";
 import { DOMParser } from "npm:linkedom@0.16.11";
@@ -895,6 +896,7 @@ Deno.serve(async request => {
 
   const user = await verifyUser(request.headers.get("authorization"));
   if (!user) return unauthorizedResponse();
+  if (await isSuspendedUser(user.id)) return suspendedResponse(CORS_HEADERS);
 
   if (request.method === "GET") {
     const config = await loadConfig();

@@ -39,5 +39,8 @@ jobs:
       - name: Run llm-proxy limits tests
         run: deno test --allow-env --no-lock llm-proxy/limits.test.ts
 
+      - name: Test llm-proxy suspended-account check
+        run: deno test --allow-env --no-lock llm-proxy/suspended.test.ts
+
       - name: Run results-api tests
         run: deno test --allow-env --no-lock results-api/index.test.ts
