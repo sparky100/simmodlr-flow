@@ -1016,8 +1016,10 @@ export const MACROS = [
       if (ent && ent.status === "waiting") {
         if (!ent.stages) ent.stages = [];
         ent.stages.push(buildStageRecord(ent, null, clock));
+        const renegedFrom = ent.queue;
         clearWaitingState(ent, ctx.index);
         markTerminal(ctx.index, ent, "reneged");
+        if (renegedFrom) ctx.incQueueMetric?.(renegedFrom, "renegeCount");
         ent.renegeTime = clock;
         setOutcome(ent, {
           status: "reneged",
@@ -1218,8 +1220,10 @@ export const MACROS = [
       }
       if (!ent.stages) ent.stages = [];
       ent.stages.push(buildStageRecord(ent, null, clock));
+      const renegedFrom = ent.queue;
       clearWaitingState(ent, ctx.index);
       markTerminal(ctx.index, ent, "reneged");
+      if (renegedFrom) ctx.incQueueMetric?.(renegedFrom, "renegeCount");
       ent.renegeTime = clock;
       setOutcome(ent, {
         status: "reneged",
