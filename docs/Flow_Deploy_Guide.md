@@ -16,9 +16,14 @@ database or `llm-proxy` change affects all three apps, so check all three.
 | Database changes (`supabase/migrations/`) | **Not automatic.** | Apply by hand (section 3). |
 | Loop and Lens | Their own repos and deploys. | Only when a change in Flow needs them (for example a Help prompt, section 2). |
 
-Order when one change has several parts: database first, then functions, then
-the web build if the build depends on either. The PR description should say
-which parts it contains.
+When one change has several parts, follow the order given with the change (the
+PR description or its live-steps note). If none is given, work out which side
+can accept the other's old version, and deploy that side second. If you are
+unsure, ask before deploying. For example, the feedback email change needed the
+function deployed first: the database trigger was changed to call it without a
+token, so if the database went first, the live function would reject the call
+and emails would be lost silently. The PR description should say which parts it
+contains.
 
 ## 2. Deploying edge functions
 
@@ -74,9 +79,8 @@ Instead:
 4. Check the advisors again. There should be no new findings.
 5. Confirm it took: for example, run `select * from <new table> limit 1;` or call the new function.
 
-If a migration and a function change belong together, the PR or its live-steps
-note says which goes first. A common trap is a new function call that the old
-live function cannot accept, so check before deploying out of order.
+If a migration and a function change belong together, use the order given with
+the change (see section 1).
 
 ## 4. Checking it worked, and going back
 
