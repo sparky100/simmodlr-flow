@@ -1,133 +1,90 @@
-# flow
+# Flow
 
-Source code: https://github.com/sparky100/simmodlr-flow (also linked from the app's About dialog).
+**Model a queue, a clinic, a production line or a call centre in the browser, run it, and see where it breaks.**
 
-flow is a browser-based discrete-event simulation modelling tool built around the Three-Phase Method: Phase A clock advance, Phase B bound events, and Phase C conditional events.
+Flow is a discrete-event simulation app from the [simmodlr](https://simmodlr.app) family. You describe how entities (patients, orders, calls, parts) arrive, wait for resources and move through your process. Flow runs it thousands of times with a seeded random generator and shows you waits, queue lengths, utilisation and bottlenecks, with confidence intervals.
 
-The app lets simulation modellers define entity types, queues, B-Events, C-Events, distributions, experiment controls, and replications through structured editors. Models run in the browser, with Supabase used for authentication, model storage, user settings, and run history.
+**Try it: https://flow.simmodlr.app/**
 
-## Current Status
+![Flow: drawing a model](images/screenshot-draw.jpg)
 
-Version: `0.9.0` (Beta)
+## What you can do
 
-The project has completed **99 sprints** covering the full DES modelling lifecycle — from engine safety and correctness through advanced scheduling macros, resource reliability, statistical analytics, and AI-powered model authoring and analysis.
+- **Build a model your way.** Draw it on a canvas, describe it in plain English to the AI assistant, fill in structured forms, or start from a ready-made example. All three ways edit the same model, so you can switch at any time.
+- **Ask "what if?"** Change staffing, arrival rates or service times, then compare scenarios side by side, or sweep one or two parameters to find the point where a queue stops coping.
+- **Trust the numbers.** Runs use replications, warm-up, confidence intervals and a statistical analyser, so you can tell a real difference from noise. Models can carry their evidence and assumptions, and the engine is checked against queueing-theory results and recorded reference models.
+- **Model real operations.** Shift patterns and time-varying arrivals, breakdowns and repairs, balking and reneging, priorities and pre-emption, batching, matching, fork/join, co-seizing several resources, containers and stocks, and splitting into separate routes.
+- **Bring your data.** Import CSV data and fit distributions to it.
+- **Share it.** Publish a model so that others can open it, run it and try their own inputs in a browser, with nothing to install.
+- **Take it with you.** Export any model as a runnable [SimPy](https://simpy.readthedocs.io/) script. Flow's own engine is the only one that runs in the app, and the export warns you about anything the script cannot reproduce.
+- **Use your own AI app.** A local MCP server lets Claude Desktop, Claude Code, Cursor and similar apps read, validate, run, trace and edit Flow models. See [`mcp/README.md`](mcp/README.md).
 
-| Area | Status |
+More screenshots: [Explore](images/screenshot-explore.jpg) and [Compare](images/screenshot-compare.jpg).
+
+## How it works
+
+Flow's engine uses the **Three-Phase Method**: Phase A advances the clock, Phase B runs the bound events that are due (arrivals, completions), and Phase C fires every conditional event whose conditions now hold (start a service when a server and an entity are both free). The engine is plain JavaScript in `src/engine/`, with no React or DOM code, and it is deterministic for a given seed. Models run in the browser; Supabase provides sign-in, model storage, settings and run history.
+
+## Documentation
+
+| Read this | If you want to |
 |---|---|
-| Core DES engine (Three-Phase A/B/C) | Complete |
-| Engine safety (XSS fix, seeded RNG, queue disciplines) | Complete |
-| Forms/Tabs model editor (5 editors, Predicate Builder) | Complete |
-| Visual Designer (@xyflow/react graph-first authoring) | Complete |
-| Execute canvas (live topology-derived flow view) | Complete |
-| Experiment controls (warm-up, termination, seed, fork) | Complete |
-| Replication runner, confidence intervals, run history | Complete |
-| Import/export, accessibility, production polish | Complete |
-| AI model authoring and results queries | Complete |
-| Platform roles, user settings, SaaS admin | Complete |
-| Dynamic distributions and time-varying resources | Complete |
-| Modelling expressiveness (routing, pooling, batching, recirculation) | Complete |
-| Parametric sweeps (1D + 2D), scenario comparison | Complete |
-| Statistical output analyzer (Welch, batch-means, Bonferroni) | Complete |
-| Shareable results dashboard + QR codes | Complete |
-| CSV import bridge with distribution fitting | Complete |
-| Community gallery and template library (26 templates) | Complete |
-| Resource preemption (incl. preemptive priority via `ASSIGN … PREEMPT`), breakdowns, MTBF/MTTR | Complete |
-| Advanced scheduling (SPLIT, COSEIZE, MATCH, dynamic BATCH) | Complete |
-| Queue disciplines (FIFO, LIFO, PRIORITY, SPT, EDD, PRIORITY(attr)) | Complete |
-| Histograms and ANOVA with Tukey HSD | Complete |
-| Test infrastructure, benchmarks, CI pipeline | Complete |
+| [`docs/quick-start-guide.md`](docs/quick-start-guide.md) | Build and run your first model |
+| [`docs/Flow_User_Guide.md`](docs/Flow_User_Guide.md) | Learn every part of the app |
+| [`docs/Template Models Guide.md`](docs/Template%20Models%20Guide.md) | Understand the example models |
+| [`docs/patterns/`](docs/patterns/) | Copy common modelling patterns |
+| [`docs/user/simpy-export.md`](docs/user/simpy-export.md) | Export to SimPy |
+| [`mcp/README.md`](mcp/README.md) | Connect an AI app |
+| [`docs/Flow_Product_Spec.md`](docs/Flow_Product_Spec.md) | See what Flow does and does not do |
+| [`docs/Flow_Engineering_Spec.md`](docs/Flow_Engineering_Spec.md) | Understand the engine, data model and validation rules |
+| [`docs/Flow_Specification.md`](docs/Flow_Specification.md) | Find your way around all the docs |
+| [`docs/decisions/`](docs/decisions/) | Read the architectural decision records |
 
-## Tech Stack
+## Run it yourself
 
-| Layer | Technology |
-|---|---|
-| Frontend | React 18.3.1 |
-| Build tool | Vite 5.4.0 |
-| Language | JavaScript/JSX with incremental TypeScript for contracts |
-| Styling | Inline style objects using shared tokens |
-| Database/auth | Supabase JS client 2.45.0 |
-| Canvas / DAG | @xyflow/react |
-| Tests | Vitest, jsdom, React Testing Library |
-| CI | GitHub Actions — sharded Vitest fast tier + simulation soak tier + typecheck + production build (`ci.yml`), plus benchmark gate with no-`Math.random` guard (`benchmark-gate.yml`) |
-
-## Getting Started
-
-Install dependencies:
+You need Node.js 20.
 
 ```bash
 npm install
 ```
 
-Create a local environment file with Supabase browser credentials:
+Create `.env.local` with your Supabase project's browser credentials:
 
 ```text
 VITE_SUPABASE_URL=https://your-project-ref.supabase.co
 VITE_SUPABASE_ANON_KEY=your-anon-key
 ```
 
-Run the development server:
-
 ```bash
-npm run dev
+npm run dev       # development server
+npm run build     # production build
+npm run preview   # preview the production build
 ```
 
-Build for production:
+### Tests
 
 ```bash
-npm run build
+npm test                # fast tier: unit and UI tests (1-2 minutes)
+npm run test:soak       # full simulations, replications, analytical benchmarks
+npm run test:all        # everything, as CI runs it
+npm run test:quick      # only tests related to uncommitted changes
+npm run test:reference  # opt-in reference models (reference-models/README.md)
+npm run typecheck
 ```
 
-## Useful Commands
+## Contributing
 
-```bash
-# Development
-npm run dev
+Read [`AGENTS.md`](AGENTS.md) first. It is the architectural contract. The main rules:
 
-# Testing
-npm test                              # Fast tier: unit + ui projects (~1-2 min) — run this while iterating
-npm run test:soak                     # Soak tier: full simulations, replications, analytical benchmarks (several min)
-npm run test:all                      # Everything (fast + soak) — CI's overall bar; use before a final push
-npm run test:quick                    # Only tests related to uncommitted changes — fast pre-commit check
-npm run test:watch                    # Watch mode — re-runs tests affected by the file you save
-npm test -- engine                    # Engine tests only (fast tier)
-npm test -- ui                        # UI tests only
-npm run test:reference                # Opt-in: full reference models vs recorded results (reference-models/README.md)
-
-# Build
-npm run build                         # Production build
-npm run preview                       # Preview production build locally
-```
-
-## Architecture Rules
-
-Before changing code, read `AGENTS.md`. It is the architectural contract for the project.
-
-Key rules:
-
-- Preserve working components; extend or fix in place — never rewrite from scratch.
+- Extend or fix in place; do not rewrite working components from scratch.
 - Keep `src/engine/` pure JavaScript with no React or DOM access.
 - Keep Supabase access inside `src/db/models.js` or `src/db/supabase.js`.
-- Use structured pickers and the Predicate Builder for modelling logic. No free-text logic fields.
-- Never use `eval`, `new Function`, or client-side LLM API keys.
-- Use seeded RNG for simulation sampling; never `Math.random()` in engine code.
-- One canonical `model_json` across Forms/Tabs, AI Generated Model, and Visual Designer modes.
-- Do not add dependencies without explicitly reviewing and documenting the decision.
+- Use structured pickers and the Predicate Builder for modelling logic. No free-text logic fields, no `eval` or `new Function`, and no LLM API keys in the browser.
+- Use the seeded random generator in engine code, never `Math.random()`.
+- One canonical `model_json` is shared by all authoring modes.
+- Do not add dependencies without documenting the decision.
 
-## Documentation
-
-| Document | Purpose |
-|---|---|
-| `AGENTS.md` | Architectural contract, sprint history, coding conventions, test strategy |
-| `docs/Flow_User_Guide.md` | End-user guide for modellers |
-| `docs/Flow_Product_Spec.md` | Product specification — capabilities, use cases, limitations, roadmap |
-| `docs/Flow_Engineering_Spec.md` | Engineering specification — data model, engine, macros, validation rules |
-| `docs/Flow_Specification.md` | Documentation index and reading guide |
-| `docs/Flow_RealTime_Integration_Guide.md` | Real-time data adapter integration guide |
-| `docs/Template Models Guide.md` | Detailed explanations of the template models (26 templates in `src/engine/templates.js`) |
-| `docs/addition1_entity_model.md` | Entity model, macros, distributions, validation schema |
-| `docs/capability-gap-analysis.md` | flow vs professional tools (SimPy, AnyLogic, JaamSim) |
-| `docs/patterns/` | Reusable modelling pattern references (6 patterns) |
-| `docs/decisions/` | Architectural Decision Records (ADR-001 through ADR-026) |
+Flow is in beta (version 0.9.0), so expect rough edges. Feedback is welcome through the app's feedback form or GitHub issues.
 
 ## Macro Vocabulary
 
@@ -159,13 +116,3 @@ flow supports 24 macros across B-Events and C-Events (the `MACROS` array in `src
 | `RELEASE_COSEIZED` | B-Event | Atomically releases all co-seized servers held by the entity |
 | `CANCEL` | B/C-Event | Removes a pending scheduled event for the context entity (e.g. a competing timeout) |
 | `ROUND_ROBIN` | B/C-Event | Cycles a state variable through 0..N-1 to rotate entities across N destinations |
-
-## Roadmap
-
-The product architecture is one canonical simulation model with three authoring modes:
-
-1. **Forms/Tabs editor:** stable manual authoring mode with structured pickers.
-2. **AI Generated Model:** natural-language model authoring over validated `model_json`.
-3. **Visual Designer:** graph-first authoring surface over the same canonical model.
-
-All three modes write to the same `model_json` — changes in one are reflected in the others.
