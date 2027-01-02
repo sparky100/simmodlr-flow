@@ -1,10 +1,10 @@
 // Suspended users are locked out of Flow data by restrictive RLS; normal users
 // are unaffected. Migration 20270102120000_suspended_users_locked_out.sql.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { cleanupAccounts, createSignedInAccount, serviceClient } from "./support/harness.js";
+import { cleanupAccounts, createSignedInAccount, promoteToAdmin, serviceClient } from "./support/harness.js";
 
 const service = serviceClient();
-let normal, suspended, suspendedModelId;
+let normal, suspended, admin, suspendedModelId;
 
 beforeAll(async () => {
   normal = await createSignedInAccount(service, "susp-normal", "Normal User");
@@ -16,12 +16,15 @@ beforeAll(async () => {
     .select("id").single();
   if (error) throw new Error(error.message);
   suspendedModelId = data.id;
-  const upd = await service.from("profiles").update({ suspended: true }).eq("id", suspended.id);
+  // The profiles guard trigger only lets an admin change `suspended`.
+  admin = await createSignedInAccount(service, "susp-admin", "Admin");
+  await promoteToAdmin(service, admin.id);
+  const upd = await admin.client.from("profiles").update({ suspended: true }).eq("id", suspended.id);
   if (upd.error) throw new Error(upd.error.message);
 }, 60000);
 
 afterAll(async () => {
-  await cleanupAccounts(service, [normal, suspended]);
+  await cleanupAccounts(service, [normal, suspended, admin]);
 });
 
 describe("suspended users", () => {
