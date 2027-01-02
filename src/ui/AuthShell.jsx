@@ -145,7 +145,7 @@ export function AuthShell({ isRecoverySession, onRecoveryComplete, signOut }) {
             Creating an account is free, and Flow does not ask for card details. The AI assistant may in future ask you to use your own Anthropic key; the Help assistant stays free.
           </ReassuranceItem>
           <ReassuranceItem C={C} title="What is stored, and who can see it?">
-            Your email address, a password (kept in scrambled form), and the models and results you save. A model is private to you until you choose to share or publish it. The people who run Flow can see your email address; other signed-in users can see your display name but not your email. If you use the AI assistant, what you type is sent to Anthropic to get an answer.
+            Your email address, a password (kept in scrambled form), and the models and results you save. A model and its saved results are private to you until you make the model public, share it with someone, or publish it. Flow's own screens give administrators no way to open your private models, but as with any online service, whoever runs the database could technically read what is stored. The people who run Flow can see your email address; other signed-in users can see your display name but not your email. If you use the AI assistant, what you type is sent to Anthropic to get an answer.
           </ReassuranceItem>
           <ReassuranceItem C={C} title="What happens next?">
             You enter an email address and a password, and Flow emails you a link to confirm the address. Then you can sign in.
