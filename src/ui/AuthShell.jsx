@@ -136,21 +136,6 @@ export function AuthShell({ isRecoverySession, onRecoveryComplete, signOut }) {
             )}
           </div>
         )}
-        <div style={{ textAlign: "left", marginBottom: 20 }}>
-          <ReassuranceItem C={C} title="Why an account?">
-            An account lets Flow save your models and results and keep them yours. You do not need one to look at or run a published model, or to browse the{" "}
-            <a href="#/published" style={{ color: C.accent }}>published gallery</a>.
-          </ReassuranceItem>
-          <ReassuranceItem C={C} title="What does it cost?">
-            Creating an account is free, and Flow does not ask for card details. The AI assistant may in future ask you to use your own Anthropic key; the Help assistant stays free.
-          </ReassuranceItem>
-          <ReassuranceItem C={C} title="What is stored, and who can see it?">
-            Your email address, a password (kept in scrambled form), and the models and results you save. A model and its saved results are private to you until you make the model public, share it with someone, or publish it. Flow's own screens give administrators no way to open your private models, but as with any online service, whoever runs the database could technically read what is stored. The people who run Flow can see your email address; other signed-in users can see your display name but not your email. If you use the AI assistant, what you type is sent to Anthropic to get an answer.
-          </ReassuranceItem>
-          <ReassuranceItem C={C} title="What happens next?">
-            You enter an email address and a password, and Flow emails you a link to confirm the address. Then you can sign in.
-          </ReassuranceItem>
-        </div>
         {!showAuth ? (
           <button type="button" onClick={() => setShowAuth(true)}
             style={{ background: C.accent, color: C.bg, border: "none", borderRadius: 6, fontFamily: FONT, fontSize: 14, padding: "10px 28px", cursor: "pointer", fontWeight: 700 }}>
@@ -193,6 +178,21 @@ export function AuthShell({ isRecoverySession, onRecoveryComplete, signOut }) {
             )}
           </div>
         )}
+        <div style={{ textAlign: "left", marginTop: 28, paddingTop: 20, borderTop: `1px solid ${C.border}` }}>
+          <ReassuranceItem C={C} title="Why an account?">
+            An account lets Flow save your models and results and keep them yours. You do not need one to look at or run a published model, or to browse the{" "}
+            <a href="#/published" style={{ color: C.accent }}>published gallery</a>.
+          </ReassuranceItem>
+          <ReassuranceItem C={C} title="What does it cost?">
+            Creating an account is free, and Flow does not ask for card details. The AI assistant may in future ask you to use your own Anthropic key; the Help assistant stays free.
+          </ReassuranceItem>
+          <ReassuranceItem C={C} title="What is stored, and who can see it?">
+            Your email address, a password (kept in scrambled form), and the models and results you save. A model and its saved results are private to you until you make the model public, share it with someone, or publish it. Flow's own screens give administrators no way to open your private models, but as with any online service, whoever runs the database could technically read what is stored. The people who run Flow can see your email address; other signed-in users can see your display name but not your email. If you use an AI feature, what you type, plus the details and results of the model it is working on, are sent to Anthropic to get an answer.
+          </ReassuranceItem>
+          <ReassuranceItem C={C} title="What happens next?">
+            You enter an email address and a password, and Flow emails you a link to confirm the address. Then you can sign in.
+          </ReassuranceItem>
+        </div>
       </div>
     </div>
   );
