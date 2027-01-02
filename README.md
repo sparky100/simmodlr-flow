@@ -35,6 +35,7 @@ Flow's engine uses the **Three-Phase Method**: Phase A advances the clock, Phase
 | [`docs/patterns/`](docs/patterns/) | Copy common modelling patterns |
 | [`docs/user/simpy-export.md`](docs/user/simpy-export.md) | Export to SimPy |
 | [`mcp/README.md`](mcp/README.md) | Connect an AI app |
+| [`docs/Flow_Deploy_Guide.md`](docs/Flow_Deploy_Guide.md) | Put changes live: web app, AI service, database |
 | [`docs/Flow_Product_Spec.md`](docs/Flow_Product_Spec.md) | See what Flow does and does not do |
 | [`docs/Flow_Engineering_Spec.md`](docs/Flow_Engineering_Spec.md) | Understand the engine, data model and validation rules |
 | [`docs/Flow_Specification.md`](docs/Flow_Specification.md) | Find your way around all the docs |
