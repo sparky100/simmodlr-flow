@@ -4,6 +4,7 @@ import { checkAccess, type Decision } from "./aiPolicy.ts";
 import { DOMParser } from "npm:linkedom@0.16.11";
 import { Readability } from "npm:@mozilla/readability@0.5.0";
 import { normaliseProviderStream, normaliseJsonPayload } from "./streamNormalizer.ts";
+import { MAX_AUDIO_BODY_BYTES, MAX_JSON_BODY_BYTES, countRecentPlatformRequests, declaredBodyTooLarge, messagesTooLarge, readTextCapped } from "./limits.ts";
 import { buildUsageRow, createSseUsageCollector, recordUsage, usageFromPayload, type TokenUsage } from "./usage.ts";
 
 const DEFAULT_PROVIDER = "anthropic";
@@ -768,7 +769,7 @@ async function handleFetchUrl(rawUrl: unknown): Promise<Response> {
 
   let raw: string;
   try {
-    raw = await upstream.text();
+    raw = await readTextCapped(upstream.body, FETCH_URL_MAX_BYTES);
   } catch (e) {
     return fetchUrlError(502, `Failed reading the page body: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -916,7 +917,11 @@ Deno.serve(async request => {
   const rateLimited = () => isRateLimited(rateLimitKey(user), config.rateLimitPerHour || 25);
 
   const contentType = request.headers.get("content-type") || "";
-  if (contentType.includes("multipart/form-data")) {
+  const isMultipart = contentType.includes("multipart/form-data");
+  if (declaredBodyTooLarge(request.headers, isMultipart ? MAX_AUDIO_BODY_BYTES : MAX_JSON_BODY_BYTES)) {
+    return new Response("Request too large", { status: 413, headers: CORS_HEADERS });
+  }
+  if (isMultipart) {
     if (rateLimited()) return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
     try {
       const form = await request.formData();
@@ -972,6 +977,9 @@ Deno.serve(async request => {
   const knownHelp = claimsHelp(body) && await hasKnownHelpPrompt(normalizeMessages(body.messages));
   const proxyRequest = normalizeRequest(body, config, knownHelp);
   if (proxyRequest instanceof Response) return proxyRequest;
+  if (!proxyRequest.help && messagesTooLarge(proxyRequest.messages)) {
+    return new Response("Request too large", { status: 413, headers: CORS_HEADERS });
+  }
   // Genuine Help is free and not limited (Simon, 2026-12-27) and always runs on
   // the platform key. Anything else runs on the user's own key when they have
   // saved one (their cost, so no hourly limit); otherwise it counts toward the
@@ -981,8 +989,13 @@ Deno.serve(async request => {
     const decision = await checkAccess(user.id, !!ownKey);
     if (!decision.allowed) return policyDeniedResponse(decision);
   }
-  if (!proxyRequest.help && !ownKey && rateLimited()) {
-    return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
+  if (!proxyRequest.help && !ownKey) {
+    // The in-memory counter is per warm instance, so it is backed by a count of
+    // the person's recorded platform-key requests in the last hour.
+    const recent = await countRecentPlatformRequests(user.id);
+    if (rateLimited() || (recent !== null && recent >= (config.rateLimitPerHour || 25))) {
+      return new Response("Rate limit exceeded", { status: 429, headers: CORS_HEADERS });
+    }
   }
   const platformConfig = configForRequest(proxyRequest, config);
   const requestConfig = ownKey ? ownKeyConfig(platformConfig, ownKey) : platformConfig;
