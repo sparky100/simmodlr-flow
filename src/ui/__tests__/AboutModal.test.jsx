@@ -105,4 +105,12 @@ describe("AboutModal", () => {
     fireEvent.click(backdrop);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("links to the public GitHub repository in a new tab", () => {
+    render(<AboutModal {...DEFAULT_PROPS} />);
+    const link = screen.getByRole("link", { name: /view flow on github/i });
+    expect(link).toHaveAttribute("href", "https://github.com/sparky100/simmodlr-flow");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+  });
 });
