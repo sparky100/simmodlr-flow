@@ -1,29 +1,55 @@
-# Flow
+<h1 align="center">flow</h1>
 
-**Model a queue, a clinic, a production line or a call centre in the browser, run it, and see where it breaks.**
+<p align="center"><b>Draw your process. Run it a thousand times. See where it breaks before it does.</b></p>
 
-Flow is a discrete-event simulation app from the [simmodlr](https://simmodlr.app) family. You describe how entities (patients, orders, calls, parts) arrive, wait for resources and move through your process. Flow runs it thousands of times with a seeded random generator and shows you waits, queue lengths, utilisation and bottlenecks, with confidence intervals.
+<p align="center">
+  <a href="https://flow.simmodlr.app/"><b>Open Flow</b></a> ·
+  <a href="docs/quick-start-guide.md">Quick start</a> ·
+  <a href="docs/Flow_User_Guide.md">User guide</a> ·
+  <a href="mcp/README.md">Use it from your AI app</a>
+</p>
 
-**Try it: https://flow.simmodlr.app/**
+![Drawing a production line in Flow](images/readme-draw.jpg)
 
-![Flow: drawing a model](images/screenshot-draw.jpg)
+Flow is a discrete-event simulation app from the [simmodlr](https://simmodlr.app) family. Jobs, patients, calls or orders arrive, wait for people and machines, and move through your process. Flow plays that out in your browser and tells you what it means: where queues build, which resource is the bottleneck, and what happens if you add a person, change a shift or lose a machine for an hour.
+
+Nothing to install. Sign in, pick one of the **29 ready-made example models** (healthcare, manufacturing, logistics, service and more), and press Run.
+
+## See it work
+
+**Watch the model run.** The canvas is live: queues fill and drain, servers light up, and the numbers move as the clock advances. Step through it, run it on auto, or pause it when a condition you choose becomes true.
+
+![A model running in Flow, with live counters and queues](images/readme-run.jpg)
+
+**Get an answer you can defend.** Run several replications and Flow gives confidence intervals rather than a single lucky number, and flags what deserves attention. Here it has spotted that the machines run above 90% busy for long stretches and says what to do about it.
+
+![Batch results with a key finding, utilisation and confidence intervals](images/readme-results.jpg)
+
+**Look at the whole system.** Queue lengths over time, completions, waiting times and the full distribution of time in the system, with the numbers behind every chart.
+
+![Charts of entities in system, completions, waiting time and journey time](images/readme-charts.jpg)
 
 ## What you can do
 
-- **Build a model your way.** Draw it on a canvas, describe it in plain English to the AI assistant, fill in structured forms, or start from a ready-made example. All three ways edit the same model, so you can switch at any time.
-- **Ask "what if?"** Change staffing, arrival rates or service times, then compare scenarios side by side, or sweep one or two parameters to find the point where a queue stops coping.
-- **Trust the numbers.** Runs use replications, warm-up, confidence intervals and a statistical analyser, so you can tell a real difference from noise. Models can carry their evidence and assumptions, and the engine is checked against queueing-theory results and recorded reference models.
-- **Model real operations.** Shift patterns and time-varying arrivals, breakdowns and repairs, balking and reneging, priorities and pre-emption, batching, matching, fork/join, co-seizing several resources, containers and stocks, and splitting into separate routes.
+- **Build it your way.** Draw it on a canvas, describe it in plain English, or fill in structured editors. All three edit the same model, so you can switch whenever you like.
+- **Ask "what if?"** Compare scenarios side by side, or sweep one or two settings to find the point where the system stops coping.
+- **Model real operations.** Shift patterns and arrivals that change through the day, breakdowns and repairs, balking and reneging, priorities and pre-emption, batching, matching, splitting into separate routes, activities that need several resources at once, and stocks and containers.
+- **Keep the evidence.** Attach sources and assumptions to the parts of a model they back, and see what is still unsupported.
 - **Bring your data.** Import CSV data and fit distributions to it.
-- **Share it.** Publish a model so that others can open it, run it and try their own inputs in a browser, with nothing to install.
-- **Take it with you.** Export any model as a runnable [SimPy](https://simpy.readthedocs.io/) script. Flow's own engine is the only one that runs in the app, and the export warns you about anything the script cannot reproduce.
-- **Use your own AI app.** A local MCP server lets Claude Desktop, Claude Code, Cursor and similar apps read, validate, run, trace and edit Flow models. See [`mcp/README.md`](mcp/README.md).
+- **Share it.** Publish a model so anyone can open it, run it and try their own inputs in a browser.
+- **Take it with you.** Export any model as a runnable [SimPy](https://simpy.readthedocs.io/) script. Flow's own engine is the only one that runs in the app, and the export warns you about anything a script cannot reproduce. See [`docs/user/simpy-export.md`](docs/user/simpy-export.md).
 
-More screenshots: [Explore](images/screenshot-explore.jpg) and [Compare](images/screenshot-compare.jpg).
+## Bring an AI along
 
-## How it works
+- **Help** inside the app answers questions about Flow, and it is always free.
+- **Describe** builds a model from plain English, and the **Simulation Assistant** helps you explore results. Use your own Anthropic key from Settings, or the free trial if your administrator has turned one on.
+- **Your own AI app.** A local MCP server lets Claude Desktop, Claude Code, Cursor and similar apps read, validate, run, trace and edit Flow models on your computer. The model files stay on your computer, and Flow never uploads them. Your AI app does read whatever it works on, and that goes to its AI provider. See [`mcp/README.md`](mcp/README.md).
 
-Flow's engine uses the **Three-Phase Method**: Phase A advances the clock, Phase B runs the bound events that are due (arrivals, completions), and Phase C fires every conditional event whose conditions now hold (start a service when a server and an entity are both free). The engine is plain JavaScript in `src/engine/`, with no React or DOM code, and it is deterministic for a given seed. Models run in the browser; Supabase provides sign-in, model storage, settings and run history.
+## Can you trust it?
+
+Flow's engine uses the **Three-Phase Method**. Phase A advances the clock, Phase B runs the events that are due (arrivals, completions), and Phase C fires every conditional event whose conditions now hold, such as starting a service when a server and a waiting entity are both free. It is plain JavaScript with a seeded random generator, so the same seed gives the same answer. It is checked against queueing-theory results (M/M/1 and M/M/c), recorded reference models and a large automated test suite. Models run in the browser; Supabase provides sign-in, storage and run history.
+
+Flow is in **beta (0.9.0)**, so expect rough edges, and check important results against your own knowledge of the system. Feedback is welcome through the app's feedback form or GitHub issues.
 
 ## Documentation
 
@@ -61,8 +87,6 @@ npm run build     # production build
 npm run preview   # preview the production build
 ```
 
-### Tests
-
 ```bash
 npm test                # fast tier: unit and UI tests (1-2 minutes)
 npm run test:soak       # full simulations, replications, analytical benchmarks
@@ -74,7 +98,7 @@ npm run typecheck
 
 ## Contributing
 
-Read [`AGENTS.md`](AGENTS.md) first. It is the architectural contract. The main rules:
+Pull requests are welcome. Read [`AGENTS.md`](AGENTS.md) first. It is the architectural contract. The main rules:
 
 - Extend or fix in place; do not rewrite working components from scratch.
 - Keep `src/engine/` pure JavaScript with no React or DOM access.
@@ -84,7 +108,9 @@ Read [`AGENTS.md`](AGENTS.md) first. It is the architectural contract. The main 
 - One canonical `model_json` is shared by all authoring modes.
 - Do not add dependencies without documenting the decision.
 
-Flow is in beta (version 0.9.0), so expect rough edges. Feedback is welcome through the app's feedback form or GitHub issues.
+## Licence
+
+Flow's source code is released under the [MIT licence](LICENSE). Third-party packages keep their own licences. The licence a person chooses when they publish a model in Flow applies to that model, not to Flow's code.
 
 ## Macro Vocabulary
 

@@ -12,7 +12,7 @@ Connects an AI assistant on your computer to Flow. The assistant can then:
 - **open** it in Flow in your browser, as a new model or as an update to the model it was exported from.
 - **record evidence**: add the sources and assumptions you give it, attach them to the parts of the model they back, and report what is still unbacked.
 
-Everything runs on your computer. Models are plain JSON files in one folder, `Documents/Flow models` by default. Your models are never sent anywhere, and the assistant doesn't need your Flow sign-in: when it opens a model in Flow, the model travels in the link's `#` part, which your browser keeps to itself, and you save it there yourself.
+Everything runs on your computer. Models are plain JSON files in one folder, `Documents/Flow models` by default. Flow's server never uploads them. But your AI app reads the models it works on, and what it reads goes to that app's AI provider under the app's own terms, so don't point it at a model you wouldn't share with that provider. The assistant doesn't need your Flow sign-in: when it opens a model in Flow, the model travels in the link's `#` part, which your browser keeps to itself, and you save it there yourself.
 
 **Updates:** each time it starts, the server fetches a small version file from Flow's website. If a newer version is out, your assistant tells you, and you update by downloading it again from **Connect AI app**. Nothing about you or your models is sent. To turn this off: in Claude Desktop, untick **Check for updates** in the extension's settings; elsewhere, add `--no-update-check` to the server's arguments (or set `FLOW_MCP_UPDATE_CHECK=off`).
 
