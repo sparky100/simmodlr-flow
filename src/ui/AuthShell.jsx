@@ -38,7 +38,7 @@ export function AuthShell({ isRecoverySession, onRecoveryComplete, signOut }) {
   const [newPasswordConfirm, setNewPasswordConfirm] = useState("");
   const [incoming] = useState(() => {
     let stored = {};
-    try { stored = { modelId: sessionStorage.getItem("des.pendingModelId"), view: sessionStorage.getItem("des.pendingModelView") }; } catch (_) { /* storage blocked */ }
+    try { stored = { modelId: sessionStorage.getItem("des.pendingModelId"), view: sessionStorage.getItem("des.pendingModelView") }; } catch { /* storage blocked */ }
     return describeIncomingLink(window.location.hash, stored);
   });
 
