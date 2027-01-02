@@ -54,3 +54,16 @@ enabled = false
 
 [analytics]
 enabled = false
+
+# Functions that are called without a user's token. They check their caller
+# themselves (see each function's header). Listed here so that a deploy by
+# `supabase functions deploy`, from a laptop or a workflow, keeps JWT checking
+# off instead of silently turning it back on.
+[functions.notify-feedback]
+verify_jwt = false
+
+[functions.notify-new-signup]
+verify_jwt = false
+
+[functions.results-api]
+verify_jwt = false
