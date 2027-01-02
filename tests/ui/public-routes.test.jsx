@@ -92,7 +92,7 @@ describe('public routes', () => {
 
     expect(await screen.findByText('A published model')).toBeInTheDocument();
     // The sign-in form must not be in the way.
-    expect(screen.queryByText(/sign in to build, run, and share models/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/why an account\?/i)).not.toBeInTheDocument();
   });
 
   it('serves the gallery to a signed-out visitor', async () => {
@@ -100,7 +100,7 @@ describe('public routes', () => {
     render(<App />);
 
     expect(await screen.findByText(/published models/i)).toBeInTheDocument();
-    expect(screen.queryByText(/sign in to build, run, and share models/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/why an account\?/i)).not.toBeInTheDocument();
   });
 
   it('still asks a signed-out visitor to sign in for a private model link', async () => {
@@ -109,7 +109,10 @@ describe('public routes', () => {
 
     // The `#model/<id>` route is a different thing: it opens the model in the
     // app, and it needs an account.
-    expect(await screen.findByText(/sign in to build, run, and share models/i, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText(/why an account\?/i, {}, { timeout: 5000 })).toBeInTheDocument();
+    // It explains why this link needs an account and offers the public page.
+    expect(screen.getByTestId('auth-incoming')).toHaveTextContent(/needs an account/i);
+    expect(screen.getByRole('link', { name: /open the public page/i })).toHaveAttribute('href', '#/published/m1');
   });
 
   it('still serves a shared run dashboard to a signed-out visitor', async () => {
@@ -119,7 +122,7 @@ describe('public routes', () => {
     // The existing public route keeps working — the published routes join it
     // rather than replacing it.
     await waitFor(() => {
-      expect(screen.queryByText(/sign in to build, run, and share models/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/why an account\?/i)).not.toBeInTheDocument();
     }, { timeout: 5000 });
   });
 });

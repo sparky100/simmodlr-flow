@@ -127,6 +127,8 @@ Sign up at the Flow URL provided by your organisation. You need:
 
 Anonymous use (models saved to browser storage only, no cloud sync) is available but not recommended for production work. Publishing, Experiments, saved Studies and collaborator sharing need an account.
 
+The sign-in page explains, before you are asked for anything, what Flow is, why an account is needed, what it costs, and what is stored and who can see it. If you arrive by a model link (`#model/<id>`, including **Open as a viewer in Flow**) or an import link, it also says why that link needs an account and links to the model's public page, which works without one if the model has been published.
+
 You do not need an account to open a **published** model (§4.11): the **Explore published** gallery and each model's public page work signed out.
 
 ### 2.3 Environment variables (self-hosted deployments only)
