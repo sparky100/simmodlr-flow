@@ -83,10 +83,10 @@ from the baseline.
 ## Out-of-band state (not captured by migrations)
 
 - The feedback webhook trigger (`20260524053043_feedback_notify_trigger.sql`)
-  reads `current_setting('app.settings.supabase_url')` and
-  `('app.settings.service_role_key')`, set by hand via `ALTER DATABASE ... SET`.
-  Without them the trigger silently no-ops. Prefer moving the key to Supabase
-  Vault; until then set both manually in new environments.
+  (superseded by `20270102090000_feedback_notify_without_key.sql`, which posts
+  only the feedback id and reads the project URL from the Vault secret
+  `project_url`; no key is stored in the database). Deploy the notify-feedback
+  function with `verify_jwt = false` before applying it.
 - The `notify_new_signup` trigger on `auth.users`
   (`20261018090000_notify_new_signup_v2.sql`) reads the project URL from the
   Vault secret `project_url`. Set it once per project, or the trigger does
